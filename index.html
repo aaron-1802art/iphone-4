@@ -17,9 +17,9 @@
       <!-- Top Bar -->
       <header class="top-bar">
         <button class="icon-btn flash-btn" id="flashBtn" aria-label="Flash mode" type="button">
-          <svg class="flash-svg" viewBox="0 0 18 22" width="14" height="18" aria-hidden="true">
-            <path id="flashBoltPath" d="M11 1L3 12h6l-2.5 9L15 10H9.2L11 1z" fill="currentColor" />
-            <line id="flashSlash" x1="2" y1="3" x2="16" y2="19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0" />
+          <svg class="flash-svg" viewBox="0 0 18 24" aria-hidden="true">
+            <path d="M11.2 1.2L2.8 13h6.1l-2.4 9.8L15.4 10.6H9.3L11.2 1.2z" fill="currentColor" />
+            <line id="flashSlash" x1="2" y1="3" x2="16" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0" />
           </svg>
           <span class="flash-badge" id="flashBadge">AUTO</span>
         </button>
@@ -30,20 +30,21 @@
         </div>
 
         <button class="icon-btn switch-btn" id="switchBtn" aria-label="Switch camera" type="button">
-          <svg class="switch-svg" viewBox="0 0 26 20" width="22" height="17" aria-hidden="true">
-            <path d="M2 6.2A2.2 2.2 0 0 1 4.2 4H7.5L9.1 1.5h7.8L18.5 4h3.3A2.2 2.2 0 0 1 24 6.2v10.6A2.2 2.2 0 0 1 21.8 19H4.2A2.2 2.2 0 0 1 2 16.8V6.2z"
-                  fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
-            <path d="M9.4 10.2a4 4 0 0 1 6.7-1.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-            <polyline points="16.5,6.8 16.4,9.1 14.1,8.9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M16.6 12.8a4 4 0 0 1-6.7 1.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-            <polyline points="9.5,16.2 9.6,13.9 11.9,14.1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <svg class="switch-svg" viewBox="0 0 28 22" aria-hidden="true">
+            <path d="M2.2 6.8A2.4 2.4 0 0 1 4.6 4.4H8l1.6-2.4h8.8L20 4.4h3.4a2.4 2.4 0 0 1 2.4 2.4v11.4a2.4 2.4 0 0 1-2.4 2.4H4.6a2.4 2.4 0 0 1-2.4-2.4V6.8z"
+                  fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M9.6 11.2a4.6 4.6 0 0 1 7.8-1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            <polyline points="17.8,7.2 17.7,9.8 15.1,9.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M18.4 13.8a4.6 4.6 0 0 1-7.8 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            <polyline points="10.2,17.8 10.3,15.2 12.9,15.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
       </header>
 
       <!-- Viewfinder -->
       <div class="viewfinder" id="viewfinder">
-        <video id="cameraVideo" autoplay playsinline muted></video>
+        <video id="cameraVideo" autoplay playsinline muted hidden></video>
+        <canvas id="sensorCanvas"></canvas>
         <div class="square-mask top-mask" id="topMask"></div>
         <div class="square-mask bottom-mask" id="bottomMask"></div>
         <div class="shutter-blink" id="shutterBlink"></div>

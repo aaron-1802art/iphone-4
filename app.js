@@ -3,13 +3,13 @@
 
   const stage = document.getElementById("stage");
   const videoEl = document.getElementById("cameraVideo");
+  const sensorCanvas = document.getElementById("sensorCanvas");
   const viewfinder = document.getElementById("viewfinder");
   const cameraStatus = document.getElementById("cameraStatus");
   const topMask = document.getElementById("topMask");
   const bottomMask = document.getElementById("bottomMask");
   const shutterBlink = document.getElementById("shutterBlink");
   const focusReticle = document.getElementById("focusReticle");
-  const zoomBadge = document.getElementById("zoomBadge");
 
   const flashBtn = document.getElementById("flashBtn");
   const flashSlash = document.getElementById("flashSlash");
@@ -29,23 +29,222 @@
   const previewVideo = document.getElementById("previewVideo");
   const downloadLink = document.getElementById("downloadLink");
   const closePreviewBtn = document.getElementById("closePreviewBtn");
-  const canvas = document.getElementById("captureCanvas");
+  const captureCanvas = document.getElementById("captureCanvas");
 
   // State
   let stream = null;
   let mediaRecorder = null;
   let recordedChunks = [];
   let facingMode = "environment";
-  let flashModes = ["auto", "on", "off"];
+  const flashModes = ["auto", "on", "off"];
   let flashIdx = 0;
   let currentMode = "video";
   let isRecording = false;
   let timerInterval = null;
   let recStartMs = 0;
-  let latestMedia = null; // { type: 'photo'|'video', url: string, ext: string }
+  let latestMedia = null;
   let audioCtx = null;
   let focusTimeout = null;
   let badgeTimeout = null;
+  let rafId = null;
+
+  // WebGL2 iPhone 4 Sensor Pipeline
+  let gl = null;
+  let glProgram = null;
+  let glTexture = null;
+  let glUniforms = {};
+  let use2DFallback = false;
+
+  const VERT_SRC = `#version 300 es
+    in vec2 a_pos;
+    out vec2 v_uv;
+    void main() {
+      v_uv = a_pos * 0.5 + 0.5;
+      gl_Position = vec4(a_pos, 0.0, 1.0);
+    }
+  `;
+
+  // Authentic 2010 iPhone 4 5MP/720p CMOS sensor shader:
+  // - Slight organic softness + chroma subsampling feel
+  // - Crushed low-key dynamic range (no modern Smart HDR shadow lifting)
+  // - Optical highlight bloom/halation on bright lights (streetlights, LEDs)
+  // - Cool navy-cyan shadow cast + warm amber highlights
+  // - Fine animated low-light CMOS luminance grain + subtle lens vignette
+  const FRAG_SRC = `#version 300 es
+    precision mediump float;
+    in vec2 v_uv;
+    uniform sampler2D u_tex;
+    uniform vec2 u_texSize;
+    uniform vec2 u_canvasSize;
+    uniform float u_time;
+    uniform float u_mirror;
+    out vec4 outColor;
+
+    float hash(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    vec2 coverUV(vec2 uv) {
+      float texAspect = u_texSize.x / max(u_texSize.y, 1.0);
+      float canAspect = u_canvasSize.x / max(u_canvasSize.y, 1.0);
+      vec2 res = uv;
+      if (texAspect > canAspect) {
+        float scale = canAspect / texAspect;
+        res.x = (uv.x - 0.5) * scale + 0.5;
+      } else {
+        float scale = texAspect / canAspect;
+        res.y = (uv.y - 0.5) * scale + 0.5;
+      }
+      res.y = 1.0 - res.y;
+      if (u_mirror > 0.5) res.x = 1.0 - res.x;
+      return clamp(res, 0.0, 1.0);
+    }
+
+    void main() {
+      vec2 uv = coverUV(v_uv);
+      vec2 texel = 1.35 / max(u_texSize, vec2(1.0));
+
+      // Slight 2010 lens softness
+      vec3 c0 = texture(u_tex, uv).rgb;
+      vec3 c1 = texture(u_tex, uv + vec2(texel.x, 0.0)).rgb;
+      vec3 c2 = texture(u_tex, uv - vec2(texel.x, 0.0)).rgb;
+      vec3 c3 = texture(u_tex, uv + vec2(0.0, texel.y)).rgb;
+      vec3 c4 = texture(u_tex, uv - vec2(0.0, texel.y)).rgb;
+      vec3 col = c0 * 0.52 + (c1 + c2 + c3 + c4) * 0.12;
+
+      // Optical halation / bloom around bright streetlights & highlights
+      vec3 bloom = vec3(0.0);
+      for (int i = 0; i < 8; i++) {
+        float ang = float(i) * 0.785398;
+        vec2 off = vec2(cos(ang), sin(ang)) * texel * 5.5;
+        vec3 s = texture(u_tex, clamp(uv + off, 0.0, 1.0)).rgb;
+        float lum = dot(s, vec3(0.299, 0.587, 0.114));
+        bloom += s * smoothstep(0.68, 1.0, lum);
+      }
+      bloom /= 8.0;
+      col += bloom * 0.42;
+
+      // Low-key 2010 CMOS contrast & crushed shadows
+      col = pow(max(col, vec3(0.0)), vec3(1.18));
+      col = smoothstep(0.025, 0.96, col);
+
+      // Cool navy-cyan shadow tint + warm highlight richness
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      vec3 shadowTint = vec3(0.012, 0.024, 0.048);
+      col = mix(col + shadowTint * (1.0 - smoothstep(0.0, 0.35, luma)), col, 0.65);
+      col.r *= mix(0.95, 1.05, smoothstep(0.3, 0.9, luma));
+      col.b *= mix(1.06, 0.96, smoothstep(0.3, 0.9, luma));
+
+      // Subtle low-light CMOS luminance grain
+      float n = hash(floor(v_uv * u_canvasSize * 0.75) + fract(u_time * 13.7) * 100.0) - 0.5;
+      float grainAmount = mix(0.048, 0.014, smoothstep(0.0, 0.65, luma));
+      col += vec3(n * grainAmount);
+
+      // Subtle 5-element lens vignette
+      vec2 d = v_uv - 0.5;
+      float vig = 1.0 - dot(d, d) * 0.45;
+      col *= clamp(vig, 0.72, 1.0);
+
+      outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `;
+
+  function initWebGL() {
+    gl = sensorCanvas.getContext("webgl2", { preserveDrawingBuffer: true, alpha: false });
+    if (!gl) {
+      use2DFallback = true;
+      return;
+    }
+
+    const compile = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) return null;
+      return s;
+    };
+
+    const vs = compile(gl.VERTEX_SHADER, VERT_SRC);
+    const fs = compile(gl.FRAGMENT_SHADER, FRAG_SRC);
+    if (!vs || !fs) {
+      use2DFallback = true;
+      return;
+    }
+
+    glProgram = gl.createProgram();
+    gl.attachShader(glProgram, vs);
+    gl.attachShader(glProgram, fs);
+    gl.linkProgram(glProgram);
+    if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
+      use2DFallback = true;
+      return;
+    }
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+    const posLoc = gl.getAttribLocation(glProgram, "a_pos");
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    glTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, glTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+    glUniforms = {
+      tex: gl.getUniformLocation(glProgram, "u_tex"),
+      texSize: gl.getUniformLocation(glProgram, "u_texSize"),
+      canvasSize: gl.getUniformLocation(glProgram, "u_canvasSize"),
+      time: gl.getUniformLocation(glProgram, "u_time"),
+      mirror: gl.getUniformLocation(glProgram, "u_mirror")
+    };
+  }
+
+  function resizeSensorCanvas() {
+    const rect = viewfinder.getBoundingClientRect();
+    // Authentic 2010 iPhone 4 sensor resolution cap (~640px wide)
+    const targetW = Math.max(320, Math.min(640, Math.round(rect.width)));
+    const targetH = Math.max(320, Math.round(targetW * (rect.height / Math.max(rect.width, 1))));
+    if (sensorCanvas.width !== targetW || sensorCanvas.height !== targetH) {
+      sensorCanvas.width = targetW;
+      sensorCanvas.height = targetH;
+    }
+  }
+
+  function renderFrame(ts) {
+    rafId = requestAnimationFrame(renderFrame);
+    if (!stream || videoEl.readyState < 2 || videoEl.videoWidth === 0) return;
+
+    resizeSensorCanvas();
+
+    if (use2DFallback) {
+      const ctx = sensorCanvas.getContext("2d");
+      ctx.filter = "contrast(1.16) saturate(0.92) brightness(0.92)";
+      ctx.drawImage(videoEl, 0, 0, sensorCanvas.width, sensorCanvas.height);
+      return;
+    }
+
+    gl.viewport(0, 0, sensorCanvas.width, sensorCanvas.height);
+    gl.useProgram(glProgram);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, glTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, videoEl);
+
+    gl.uniform1i(glUniforms.tex, 0);
+    gl.uniform2f(glUniforms.texSize, videoEl.videoWidth, videoEl.videoHeight);
+    gl.uniform2f(glUniforms.canvasSize, sensorCanvas.width, sensorCanvas.height);
+    gl.uniform1f(glUniforms.time, ts * 0.001);
+    gl.uniform1f(glUniforms.mirror, facingMode === "user" ? 1.0 : 0.0);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
 
   // Synthesized vintage iOS camera sounds via Web Audio API
   function ensureAudio() {
@@ -134,16 +333,16 @@
       stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: facingMode },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 }
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
         },
         audio: currentMode === "video"
       });
       videoEl.srcObject = stream;
-      videoEl.classList.toggle("mirrored", facingMode === "user");
+      await videoEl.play().catch(() => {});
       cameraStatus.classList.add("hidden");
       applyTorchIfNeeded(false);
-    } catch (err) {
+    } catch {
       cameraStatus.textContent = "TAP TO ALLOW CAMERA ACCESS";
       cameraStatus.classList.remove("hidden");
     }
@@ -159,7 +358,6 @@
     }
   }
 
-  // Mode Selector Centering
   function centerActiveMode() {
     const activeBtn = modeItems.find((b) => b.dataset.mode === currentMode);
     if (!activeBtn) return;
@@ -191,44 +389,40 @@
     bottomMask.style.height = `${diff}px`;
   }
 
-  // Photo Capture
+  // WYSIWYG Photo Capture from processed iPhone 4 sensorCanvas
   function capturePhoto() {
     playShutterSound();
     shutterBlink.classList.remove("flash");
     void shutterBlink.offsetWidth;
     shutterBlink.classList.add("flash");
 
-    if (!stream || videoEl.videoWidth === 0) return;
+    if (!stream || sensorCanvas.width === 0) return;
 
-    const vw = videoEl.videoWidth;
-    const vh = videoEl.videoHeight;
-    let sx = 0, sy = 0, sw = vw, sh = vh;
+    const sw = sensorCanvas.width;
+    const sh = sensorCanvas.height;
+    let sx = 0, sy = 0, cw = sw, ch = sh;
 
     if (currentMode === "square") {
-      const side = Math.min(vw, vh);
-      sx = (vw - side) / 2;
-      sy = (vh - side) / 2;
-      sw = side;
-      sh = side;
+      const side = Math.min(sw, sh);
+      sx = (sw - side) / 2;
+      sy = (sh - side) / 2;
+      cw = side;
+      ch = side;
     }
 
-    canvas.width = sw;
-    canvas.height = sh;
-    const ctx = canvas.getContext("2d");
-    if (facingMode === "user") {
-      ctx.translate(sw, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, sw, sh);
+    captureCanvas.width = cw;
+    captureCanvas.height = ch;
+    const ctx = captureCanvas.getContext("2d");
+    ctx.drawImage(sensorCanvas, sx, sy, cw, ch, 0, 0, cw, ch);
 
-    canvas.toBlob((blob) => {
+    captureCanvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
       setLatestMedia({ type: "photo", url, ext: "jpg" }, url);
-    }, "image/jpeg", 0.94);
+    }, "image/jpeg", 0.90);
   }
 
-  // Video Recording
+  // WYSIWYG Video Recording from processed iPhone 4 sensorCanvas + mic audio
   function toggleRecording() {
     if (!isRecording) {
       startRecording();
@@ -245,6 +439,11 @@
     playRecordStartSound();
     recordedChunks = [];
 
+    const canvasStream = sensorCanvas.captureStream ? sensorCanvas.captureStream(30) : stream;
+    const combinedTracks = [...canvasStream.getVideoTracks()];
+    stream.getAudioTracks().forEach((t) => combinedTracks.push(t));
+    const recordStream = new MediaStream(combinedTracks);
+
     const mimeTypes = [
       "video/mp4;codecs=avc1",
       "video/webm;codecs=vp9,opus",
@@ -253,9 +452,9 @@
     const mimeType = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || "";
 
     try {
-      mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorder = mimeType ? new MediaRecorder(recordStream, { mimeType }) : new MediaRecorder(recordStream);
     } catch {
-      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder = new MediaRecorder(recordStream);
     }
 
     mediaRecorder.ondataavailable = (e) => {
@@ -268,20 +467,15 @@
       const blob = new Blob(recordedChunks, { type: blobType });
       const url = URL.createObjectURL(blob);
 
-      // Capture frame for bottom-left thumbnail
-      if (videoEl.videoWidth > 0) {
-        canvas.width = 160;
-        canvas.height = 160;
-        const ctx = canvas.getContext("2d");
-        const side = Math.min(videoEl.videoWidth, videoEl.videoHeight);
-        const sx = (videoEl.videoWidth - side) / 2;
-        const sy = (videoEl.videoHeight - side) / 2;
-        ctx.drawImage(videoEl, sx, sy, side, side, 0, 0, 160, 160);
-        const thumbUrl = canvas.toDataURL("image/jpeg", 0.85);
-        setLatestMedia({ type: "video", url, ext }, thumbUrl);
-      } else {
-        setLatestMedia({ type: "video", url, ext }, "");
-      }
+      captureCanvas.width = 160;
+      captureCanvas.height = 160;
+      const ctx = captureCanvas.getContext("2d");
+      const side = Math.min(sensorCanvas.width, sensorCanvas.height);
+      const sx = (sensorCanvas.width - side) / 2;
+      const sy = (sensorCanvas.height - side) / 2;
+      ctx.drawImage(sensorCanvas, sx, sy, side, side, 0, 0, 160, 160);
+      const thumbUrl = captureCanvas.toDataURL("image/jpeg", 0.85);
+      setLatestMedia({ type: "video", url, ext }, thumbUrl);
     };
 
     if (flashModes[flashIdx] === "on") {
@@ -376,7 +570,6 @@
     focusTimeout = setTimeout(() => focusReticle.classList.remove("active"), 1300);
   });
 
-  // Swipe left/right on viewfinder to switch modes
   let touchStartX = null;
   viewfinder.addEventListener("touchstart", (e) => {
     if (e.touches.length === 1) touchStartX = e.touches[0].clientX;
@@ -420,6 +613,8 @@
   });
 
   // Init
+  initWebGL();
   centerActiveMode();
   startCamera();
+  rafId = requestAnimationFrame(renderFrame);
 })();
