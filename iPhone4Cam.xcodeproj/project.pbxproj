@@ -1,0 +1,135 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+/* Begin PBXBuildFile section */
+		65E48B8763CF45298634BCEE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276F99ACE5284C95B8C405AB /* AppDelegate.swift */; };
+		F9D87384F0964264A5E00C63 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CA6B2FB520C42EF86B78345 /* SceneDelegate.swift */; };
+		574775E3B3534B58AA2AAF2D /* VintageSoundEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1DE4153D97146D1A2BC9A78 /* VintageSoundEngine.swift */; };
+		82D397A070ED44DD95D68C57 /* CameraController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46ED8F0E820141FC905D0073 /* CameraController.swift */; };
+		C2A57C844EEF4C5D8470D3EB /* PhotoLibraryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A92BA6A0ADB42C3BE90C2C2 /* PhotoLibraryService.swift */; };
+		E69859BC1524472C928A0274 /* ClassicIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = C72ABEF0E30F49848D6F6485 /* ClassicIcons.swift */; };
+		ABB77631B6D142188899EEF6 /* ShutterButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BFC59E25FAE49118441663D /* ShutterButton.swift */; };
+		5156DCBD56D9446083349B54 /* ModeSelectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B2A70A2B5A7456EBEA090BA /* ModeSelectorView.swift */; };
+		BAE495D52DC0460B868CE5DB /* FocusReticleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD1128A866940398F110382 /* FocusReticleView.swift */; };
+		37B84606574D4C15B03ECD7E /* MediaPreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55EF14C2477348EDBC173332 /* MediaPreviewViewController.swift */; };
+		7CC1B12FA4C44E459DC72E50 /* CameraViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05668DA3B6D54BFEBCBBB9B5 /* CameraViewController.swift */; };
+		0EC7B757063A4435AF2CB78F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C3022303B84348BE9CC6F57A /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+/* Begin PBXFileReference section */
+		48053C52DB414A0F91F5B823 /* iPhone4Cam.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iPhone4Cam.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		276F99ACE5284C95B8C405AB /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		6CA6B2FB520C42EF86B78345 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		C1DE4153D97146D1A2BC9A78 /* VintageSoundEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VintageSoundEngine.swift; sourceTree = "<group>"; };
+		46ED8F0E820141FC905D0073 /* CameraController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraController.swift; sourceTree = "<group>"; };
+		7A92BA6A0ADB42C3BE90C2C2 /* PhotoLibraryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryService.swift; sourceTree = "<group>"; };
+		C72ABEF0E30F49848D6F6485 /* ClassicIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicIcons.swift; sourceTree = "<group>"; };
+		7BFC59E25FAE49118441663D /* ShutterButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShutterButton.swift; sourceTree = "<group>"; };
+		3B2A70A2B5A7456EBEA090BA /* ModeSelectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeSelectorView.swift; sourceTree = "<group>"; };
+		0DD1128A866940398F110382 /* FocusReticleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusReticleView.swift; sourceTree = "<group>"; };
+		55EF14C2477348EDBC173332 /* MediaPreviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreviewViewController.swift; sourceTree = "<group>"; };
+		05668DA3B6D54BFEBCBBB9B5 /* CameraViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraViewController.swift; sourceTree = "<group>"; };
+		C3022303B84348BE9CC6F57A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		0EE9217BB16D4AF38E7EA44A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+/* Begin PBXFrameworksBuildPhase section */
+		5FE6E0B636814C9E8A855194 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+/* Begin PBXGroup section */
+		E5778D1B7D4A42689E931121 = {isa = PBXGroup; children = (B98B5C9A9C564E3C90829E0A /* iPhone4Cam */, 14BB57E8621746AD9B0358BE /* Products */); sourceTree = "<group>"; };
+		14BB57E8621746AD9B0358BE /* Products */ = {isa = PBXGroup; children = (48053C52DB414A0F91F5B823 /* iPhone4Cam.app */); name = Products; sourceTree = "<group>"; };
+		B98B5C9A9C564E3C90829E0A /* iPhone4Cam */ = {isa = PBXGroup; children = (276F99ACE5284C95B8C405AB, 6CA6B2FB520C42EF86B78345, 143731CF5B6D42F480A024A4, 64F788C833274A3DADBD7328, 1C0C175A4A10480AA3F047B3, C3022303B84348BE9CC6F57A, 0EE9217BB16D4AF38E7EA44A); path = iPhone4Cam; sourceTree = "<group>"; };
+		143731CF5B6D42F480A024A4 /* Audio */ = {isa = PBXGroup; children = (C1DE4153D97146D1A2BC9A78); path = Audio; sourceTree = "<group>"; };
+		64F788C833274A3DADBD7328 /* Camera */ = {isa = PBXGroup; children = (46ED8F0E820141FC905D0073, 7A92BA6A0ADB42C3BE90C2C2); path = Camera; sourceTree = "<group>"; };
+		1C0C175A4A10480AA3F047B3 /* UI */ = {isa = PBXGroup; children = (C72ABEF0E30F49848D6F6485, 7BFC59E25FAE49118441663D, 3B2A70A2B5A7456EBEA090BA, 0DD1128A866940398F110382, 55EF14C2477348EDBC173332, 05668DA3B6D54BFEBCBBB9B5); path = UI; sourceTree = "<group>"; };
+/* End PBXGroup section */
+/* Begin PBXNativeTarget section */
+		6CC6A1FF49F249518DAFE6D3 /* iPhone4Cam */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4A72D1554CE445D68A2BEC9E;
+			buildPhases = (CF84749596324053882BA0F1, 5FE6E0B636814C9E8A855194, 69167BABC55749FD86F130F3);
+			buildRules = ();
+			dependencies = ();
+			name = iPhone4Cam;
+			productName = iPhone4Cam;
+			productReference = 48053C52DB414A0F91F5B823;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+/* Begin PBXProject section */
+		FA40CAC3F2CC47278DEC6384 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; };
+			buildConfigurationList = 604DBE54B73B4F7FAA3E6E7F;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = E5778D1B7D4A42689E931121;
+			productRefGroup = 14BB57E8621746AD9B0358BE;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (6CC6A1FF49F249518DAFE6D3);
+		};
+/* End PBXProject section */
+/* Begin PBXResourcesBuildPhase section */
+		69167BABC55749FD86F130F3 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (0EC7B757063A4435AF2CB78F); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+/* Begin PBXSourcesBuildPhase section */
+		CF84749596324053882BA0F1 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (65E48B8763CF45298634BCEE, F9D87384F0964264A5E00C63, 574775E3B3534B58AA2AAF2D, 82D397A070ED44DD95D68C57, C2A57C844EEF4C5D8470D3EB, E69859BC1524472C928A0274, ABB77631B6D142188899EEF6, 5156DCBD56D9446083349B54, BAE495D52DC0460B868CE5DB, 37B84606574D4C15B03ECD7E, 7CC1B12FA4C44E459DC72E50); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+/* Begin XCBuildConfiguration section */
+		A1ADC1DDBAC14D23A18E11E1 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			}; name = Debug; };
+		3D235C469C324913A8228F20 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			}; name = Release; };
+		66BB7FC3C4B748B28A61FB5E /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iPhone4Cam/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.iphone4cam.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1";
+			}; name = Debug; };
+		03EEC8D6C2C64EE590580D2E /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iPhone4Cam/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.iphone4cam.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1";
+			}; name = Release; };
+/* End XCBuildConfiguration section */
+/* Begin XCConfigurationList section */
+		604DBE54B73B4F7FAA3E6E7F = {isa = XCConfigurationList; buildConfigurations = (A1ADC1DDBAC14D23A18E11E1, 3D235C469C324913A8228F20); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		4A72D1554CE445D68A2BEC9E = {isa = XCConfigurationList; buildConfigurations = (66BB7FC3C4B748B28A61FB5E, 03EEC8D6C2C64EE590580D2E); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = FA40CAC3F2CC47278DEC6384 /* Project object */;
+}
