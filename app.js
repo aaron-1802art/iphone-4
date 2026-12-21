@@ -141,28 +141,29 @@
       bloom /= 8.0;
       col += bloom * 0.78;
 
-      // Deep moody blacks + rich 2010 saturation (matching reference photos)
-      col = col / (col + vec3(0.18)) * 1.18;
-      col = mix(vec3(0.014, 0.012, 0.018), col, 0.97);
+      // Deep dark indigo-charcoal silhouettes + bright blooming point lights (matching Pin_on_Landscapes)
+      col = max(col - vec3(0.018), vec3(0.0)) * 1.10;
+      col = col / (col + vec3(0.16)) * 1.16;
+      col = mix(vec3(0.012, 0.016, 0.028), col, 0.98);
 
-      // Rich vibrant 2010 color + warm-amber highlights & cool-indigo shadows
+      // Vibrant blues/reds in highlights & lights, deep moody shadows
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(luma), col, 1.14);
-      vec3 highlightTone = vec3(1.04, 1.00, 0.92);
-      vec3 shadowTone = vec3(0.95, 0.97, 1.04);
-      col *= mix(shadowTone, highlightTone, smoothstep(0.18, 0.85, luma));
+      col = mix(vec3(luma), col, 1.10);
+      vec3 highlightTone = vec3(1.03, 1.00, 0.94);
+      vec3 shadowTone = vec3(0.92, 0.96, 1.08);
+      col *= mix(shadowTone, highlightTone, smoothstep(0.15, 0.82, luma));
 
       // Visible organic 2010 CMOS low-light grain
-      vec2 grainCell = floor(v_uv * u_canvasSize * 0.55);
+      vec2 grainCell = floor(v_uv * u_canvasSize * 0.70);
       float nL = hash(grainCell + fract(u_time * 17.3) * 100.0) - 0.5;
       float nC = hash(grainCell + fract(u_time * 23.1) * 100.0 + 7.1) - 0.5;
-      float grainAmt = mix(0.085, 0.022, smoothstep(0.05, 0.65, luma));
-      col += vec3(nL * grainAmt + nC * grainAmt * 0.22, nL * grainAmt, nL * grainAmt - nC * grainAmt * 0.22);
+      float grainAmt = mix(0.075, 0.018, smoothstep(0.04, 0.60, luma));
+      col += vec3(nL * grainAmt + nC * grainAmt * 0.25, nL * grainAmt, nL * grainAmt - nC * grainAmt * 0.25);
 
       // Subtle 5-element lens vignette
       vec2 d = v_uv - 0.5;
-      float vig = 1.0 - dot(d, d) * 0.38;
-      col *= clamp(vig, 0.76, 1.0);
+      float vig = 1.0 - dot(d, d) * 0.40;
+      col *= clamp(vig, 0.74, 1.0);
 
       outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -226,17 +227,21 @@
 
   function resizeSensorCanvas() {
     const rect = viewfinder.getBoundingClientRect();
-    // Authentic 2010 iPhone 4 sensor resolution cap (~480px wide)
-    const targetW = Math.max(320, Math.min(480, Math.round(rect.width)));
-    const targetH = Math.max(320, Math.round(targetW * (rect.height / Math.max(rect.width, 1))));
+    // Authentic 2010 360p-class low-res softness upscaled smoothly
+    const targetW = Math.max(280, Math.min(360, Math.round(rect.width)));
+    const targetH = Math.max(280, Math.round(targetW * (rect.height / Math.max(rect.width, 1))));
     if (sensorCanvas.width !== targetW || sensorCanvas.height !== targetH) {
       sensorCanvas.width = targetW;
       sensorCanvas.height = targetH;
     }
   }
 
+  let lastFrameMs = 0;
   function renderFrame(ts) {
     rafId = requestAnimationFrame(renderFrame);
+    // Authentic 24fps low-light shutter pacing
+    if (ts - lastFrameMs < 40) return;
+    lastFrameMs = ts;
     if (!stream || videoEl.readyState < 2 || videoEl.videoWidth === 0) return;
 
     resizeSensorCanvas();
@@ -509,7 +514,7 @@
     playRecordStartSound();
     recordedChunks = [];
 
-    const canvasStream = sensorCanvas.captureStream ? sensorCanvas.captureStream(30) : stream;
+    const canvasStream = sensorCanvas.captureStream ? sensorCanvas.captureStream(24) : stream;
     const combinedTracks = [...canvasStream.getVideoTracks()];
     stream.getAudioTracks().forEach((t) => combinedTracks.push(t));
     const recordStream = new MediaStream(combinedTracks);
@@ -522,8 +527,8 @@
     const mimeType = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || "";
 
     const recOpts = mimeType
-      ? { mimeType, videoBitsPerSecond: 1500000 }
-      : { videoBitsPerSecond: 1500000 };
+      ? { mimeType, videoBitsPerSecond: 900000 }
+      : { videoBitsPerSecond: 900000 };
     try {
       mediaRecorder = new MediaRecorder(recordStream, recOpts);
     } catch {
