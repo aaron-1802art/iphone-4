@@ -64,12 +64,12 @@
     }
   `;
 
-  // Authentic 2010 iPhone 4 5MP/720p CMOS sensor shader:
-  // - Slight organic softness + chroma subsampling feel
-  // - Crushed low-key dynamic range (no modern Smart HDR shadow lifting)
-  // - Optical highlight bloom/halation on bright lights (streetlights, LEDs)
-  // - Cool navy-cyan shadow cast + warm amber highlights
-  // - Fine animated low-light CMOS luminance grain + subtle lens vignette
+  // Authentic 2010 iPhone 4 (OV5650) 5MP/720p CMOS sensor shader:
+  // - True 480p-class organic softness + slight chroma bleed
+  // - Narrow 2010 dynamic range: crushed shadows + early highlight clipping
+  // - Strong optical bloom/halation on bright lights & sunlit edges
+  // - Cool-neutral 2010 white balance (muted saturation, no modern oversaturation)
+  // - Low-light CMOS luminance/chroma grain + subtle lens vignette
   const FRAG_SRC = `#version 300 es
     precision mediump float;
     in vec2 v_uv;
@@ -104,48 +104,56 @@
 
     void main() {
       vec2 uv = coverUV(v_uv);
-      vec2 texel = 1.35 / max(u_texSize, vec2(1.0));
+      vec2 texel = 1.9 / max(u_texSize, vec2(1.0));
 
-      // Slight 2010 lens softness
+      // 2010 lens softness + slight chroma bleed
       vec3 c0 = texture(u_tex, uv).rgb;
       vec3 c1 = texture(u_tex, uv + vec2(texel.x, 0.0)).rgb;
       vec3 c2 = texture(u_tex, uv - vec2(texel.x, 0.0)).rgb;
       vec3 c3 = texture(u_tex, uv + vec2(0.0, texel.y)).rgb;
       vec3 c4 = texture(u_tex, uv - vec2(0.0, texel.y)).rgb;
-      vec3 col = c0 * 0.52 + (c1 + c2 + c3 + c4) * 0.12;
+      vec3 col = c0 * 0.40 + (c1 + c2 + c3 + c4) * 0.15;
 
-      // Optical halation / bloom around bright streetlights & highlights
+      // Wider optical halation / bloom on bright highlights
       vec3 bloom = vec3(0.0);
       for (int i = 0; i < 8; i++) {
         float ang = float(i) * 0.785398;
-        vec2 off = vec2(cos(ang), sin(ang)) * texel * 5.5;
-        vec3 s = texture(u_tex, clamp(uv + off, 0.0, 1.0)).rgb;
-        float lum = dot(s, vec3(0.299, 0.587, 0.114));
-        bloom += s * smoothstep(0.68, 1.0, lum);
+        vec2 off1 = vec2(cos(ang), sin(ang)) * texel * 5.0;
+        vec2 off2 = vec2(cos(ang + 0.39), sin(ang + 0.39)) * texel * 10.0;
+        vec3 s1 = texture(u_tex, clamp(uv + off1, 0.0, 1.0)).rgb;
+        vec3 s2 = texture(u_tex, clamp(uv + off2, 0.0, 1.0)).rgb;
+        float l1 = dot(s1, vec3(0.299, 0.587, 0.114));
+        float l2 = dot(s2, vec3(0.299, 0.587, 0.114));
+        bloom += s1 * smoothstep(0.58, 0.95, l1) * 0.65 + s2 * smoothstep(0.65, 1.0, l2) * 0.35;
       }
       bloom /= 8.0;
-      col += bloom * 0.42;
+      col += bloom * 0.58;
 
-      // Low-key 2010 CMOS contrast & crushed shadows
-      col = pow(max(col, vec3(0.0)), vec3(1.18));
-      col = smoothstep(0.025, 0.96, col);
+      // Narrow 2010 dynamic range: deeper blacks + early highlight roll-off
+      col = max(col - vec3(0.025), vec3(0.0)) * 1.12;
+      col = pow(col, vec3(1.12));
+      col = col / (col + vec3(0.18)) * 1.18;
 
-      // Cool navy-cyan shadow tint + warm highlight richness
+      // Muted 2010 saturation + cool-neutral white balance (prevents reddish skin)
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      vec3 shadowTint = vec3(0.012, 0.024, 0.048);
-      col = mix(col + shadowTint * (1.0 - smoothstep(0.0, 0.35, luma)), col, 0.65);
-      col.r *= mix(0.95, 1.05, smoothstep(0.3, 0.9, luma));
-      col.b *= mix(1.06, 0.96, smoothstep(0.3, 0.9, luma));
+      col = mix(vec3(luma), col, 0.80);
+      col *= vec3(0.96, 0.99, 1.04);
 
-      // Subtle low-light CMOS luminance grain
-      float n = hash(floor(v_uv * u_canvasSize * 0.75) + fract(u_time * 13.7) * 100.0) - 0.5;
-      float grainAmount = mix(0.048, 0.014, smoothstep(0.0, 0.65, luma));
-      col += vec3(n * grainAmount);
+      // Cool navy-grey shadow floor
+      vec3 shadowFloor = vec3(0.010, 0.016, 0.030);
+      col = max(col, shadowFloor * (1.0 - smoothstep(0.0, 0.25, luma)));
+
+      // Animated 2010 CMOS low-light luminance + subtle chroma grain
+      vec2 grainCell = floor(v_uv * u_canvasSize * 0.85);
+      float nL = hash(grainCell + fract(u_time * 17.3) * 100.0) - 0.5;
+      float nC = hash(grainCell + fract(u_time * 23.1) * 100.0 + 7.1) - 0.5;
+      float grainAmt = mix(0.065, 0.016, smoothstep(0.0, 0.55, luma));
+      col += vec3(nL * grainAmt + nC * grainAmt * 0.25, nL * grainAmt, nL * grainAmt - nC * grainAmt * 0.25);
 
       // Subtle 5-element lens vignette
       vec2 d = v_uv - 0.5;
-      float vig = 1.0 - dot(d, d) * 0.45;
-      col *= clamp(vig, 0.72, 1.0);
+      float vig = 1.0 - dot(d, d) * 0.42;
+      col *= clamp(vig, 0.74, 1.0);
 
       outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -208,8 +216,8 @@
 
   function resizeSensorCanvas() {
     const rect = viewfinder.getBoundingClientRect();
-    // Authentic 2010 iPhone 4 sensor resolution cap (~640px wide)
-    const targetW = Math.max(320, Math.min(640, Math.round(rect.width)));
+    // Authentic 2010 iPhone 4 sensor resolution cap (~480px wide)
+    const targetW = Math.max(320, Math.min(480, Math.round(rect.width)));
     const targetH = Math.max(320, Math.round(targetW * (rect.height / Math.max(rect.width, 1))));
     if (sensorCanvas.width !== targetW || sensorCanvas.height !== targetH) {
       sensorCanvas.width = targetW;
@@ -451,8 +459,11 @@
     ];
     const mimeType = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || "";
 
+    const recOpts = mimeType
+      ? { mimeType, videoBitsPerSecond: 1500000 }
+      : { videoBitsPerSecond: 1500000 };
     try {
-      mediaRecorder = mimeType ? new MediaRecorder(recordStream, { mimeType }) : new MediaRecorder(recordStream);
+      mediaRecorder = new MediaRecorder(recordStream, recOpts);
     } catch {
       mediaRecorder = new MediaRecorder(recordStream);
     }
