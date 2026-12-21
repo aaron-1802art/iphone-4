@@ -179,6 +179,20 @@ html, body {
   animation: shutterFlash 0.18s ease-out;
 }
 
+.screen-flash {
+  position: fixed;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  transition: opacity 0.08s ease-out;
+}
+
+.screen-flash.active {
+  opacity: 0.94;
+}
+
 @keyframes shutterFlash {
   0% { opacity: 0.85; }
   100% { opacity: 0; }

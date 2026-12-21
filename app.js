@@ -9,7 +9,9 @@
   const topMask = document.getElementById("topMask");
   const bottomMask = document.getElementById("bottomMask");
   const shutterBlink = document.getElementById("shutterBlink");
+  const screenFlash = document.getElementById("screenFlash");
   const focusReticle = document.getElementById("focusReticle");
+  const zoomBadge = document.getElementById("zoomBadge");
 
   const flashBtn = document.getElementById("flashBtn");
   const flashSlash = document.getElementById("flashSlash");
@@ -46,6 +48,10 @@
   let audioCtx = null;
   let focusTimeout = null;
   let badgeTimeout = null;
+  let zoomTimeout = null;
+  let zoomFactor = 1.0;
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1.0;
   let rafId = null;
 
   // WebGL2 iPhone 4 Sensor Pipeline
@@ -78,6 +84,7 @@
     uniform vec2 u_canvasSize;
     uniform float u_time;
     uniform float u_mirror;
+    uniform float u_zoom;
     out vec4 outColor;
 
     float hash(vec2 p) {
@@ -89,13 +96,13 @@
     vec2 coverUV(vec2 uv) {
       float texAspect = u_texSize.x / max(u_texSize.y, 1.0);
       float canAspect = u_canvasSize.x / max(u_canvasSize.y, 1.0);
-      vec2 res = uv;
+      vec2 res = (uv - 0.5) / max(u_zoom, 1.0) + 0.5;
       if (texAspect > canAspect) {
         float scale = canAspect / texAspect;
-        res.x = (uv.x - 0.5) * scale + 0.5;
+        res.x = (res.x - 0.5) * scale + 0.5;
       } else {
         float scale = texAspect / canAspect;
-        res.y = (uv.y - 0.5) * scale + 0.5;
+        res.y = (res.y - 0.5) * scale + 0.5;
       }
       res.y = 1.0 - res.y;
       if (u_mirror > 0.5) res.x = 1.0 - res.x;
@@ -134,16 +141,16 @@
       bloom /= 8.0;
       col += bloom * 0.78;
 
-      // Soft highlight roll-off + milky-lifted 2010 shadows (matching reference photos)
-      col = col / (col + vec3(0.22)) * 1.20;
-      col = mix(vec3(0.042, 0.038, 0.046), col, 0.92);
+      // Deep moody blacks + rich 2010 saturation (matching reference photos)
+      col = col / (col + vec3(0.18)) * 1.18;
+      col = mix(vec3(0.014, 0.012, 0.018), col, 0.97);
 
-      // Slightly muted vintage color + warm-olive/amber highlights & cool-charcoal shadows
+      // Rich vibrant 2010 color + warm-amber highlights & cool-indigo shadows
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(luma), col, 0.82);
-      vec3 highlightTone = vec3(1.03, 1.00, 0.93);
-      vec3 shadowTone = vec3(0.95, 0.97, 1.03);
-      col *= mix(shadowTone, highlightTone, smoothstep(0.15, 0.85, luma));
+      col = mix(vec3(luma), col, 1.14);
+      vec3 highlightTone = vec3(1.04, 1.00, 0.92);
+      vec3 shadowTone = vec3(0.95, 0.97, 1.04);
+      col *= mix(shadowTone, highlightTone, smoothstep(0.18, 0.85, luma));
 
       // Visible organic 2010 CMOS low-light grain
       vec2 grainCell = floor(v_uv * u_canvasSize * 0.55);
@@ -212,7 +219,8 @@
       texSize: gl.getUniformLocation(glProgram, "u_texSize"),
       canvasSize: gl.getUniformLocation(glProgram, "u_canvasSize"),
       time: gl.getUniformLocation(glProgram, "u_time"),
-      mirror: gl.getUniformLocation(glProgram, "u_mirror")
+      mirror: gl.getUniformLocation(glProgram, "u_mirror"),
+      zoom: gl.getUniformLocation(glProgram, "u_zoom")
     };
   }
 
@@ -252,6 +260,7 @@
     gl.uniform2f(glUniforms.canvasSize, sensorCanvas.width, sensorCanvas.height);
     gl.uniform1f(glUniforms.time, ts * 0.001);
     gl.uniform1f(glUniforms.mirror, facingMode === "user" ? 1.0 : 0.0);
+    gl.uniform1f(glUniforms.zoom, zoomFactor);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -358,6 +367,13 @@
     }
   }
 
+  function hasHardwareTorch() {
+    if (!stream) return false;
+    const track = stream.getVideoTracks()[0];
+    if (!track || !track.getCapabilities) return false;
+    return Boolean(track.getCapabilities().torch);
+  }
+
   function applyTorchIfNeeded(enabled) {
     if (!stream) return;
     const track = stream.getVideoTracks()[0];
@@ -366,6 +382,25 @@
     if (caps.torch) {
       track.applyConstraints({ advanced: [{ torch: enabled }] }).catch(() => {});
     }
+  }
+
+  function setZoom(nextZoom) {
+    zoomFactor = Math.max(1.0, Math.min(4.0, nextZoom));
+    if (stream) {
+      const track = stream.getVideoTracks()[0];
+      if (track && track.getCapabilities) {
+        const caps = track.getCapabilities();
+        if (caps.zoom) {
+          const hwMax = Math.min(caps.zoom.max || 4.0, 4.0);
+          const hwZoom = Math.max(caps.zoom.min || 1.0, Math.min(zoomFactor, hwMax));
+          track.applyConstraints({ advanced: [{ zoom: hwZoom }] }).catch(() => {});
+        }
+      }
+    }
+    zoomBadge.textContent = `${zoomFactor.toFixed(1)}x`;
+    zoomBadge.classList.add("visible");
+    clearTimeout(zoomTimeout);
+    zoomTimeout = setTimeout(() => zoomBadge.classList.remove("visible"), 1200);
   }
 
   function centerActiveMode() {
@@ -400,13 +435,30 @@
   }
 
   // WYSIWYG Photo Capture from processed iPhone 4 sensorCanvas
-  function capturePhoto() {
+  async function capturePhoto() {
+    const flashMode = flashModes[flashIdx];
+    const shouldFlash = flashMode === "on" || (flashMode === "auto" && facingMode === "user");
+
+    if (shouldFlash) {
+      if (facingMode === "environment" && hasHardwareTorch()) {
+        applyTorchIfNeeded(true);
+        await new Promise((r) => setTimeout(r, 180));
+      } else {
+        screenFlash.classList.add("active");
+        await new Promise((r) => setTimeout(r, 140));
+      }
+    }
+
     playShutterSound();
     shutterBlink.classList.remove("flash");
     void shutterBlink.offsetWidth;
     shutterBlink.classList.add("flash");
 
-    if (!stream || sensorCanvas.width === 0) return;
+    if (!stream || sensorCanvas.width === 0) {
+      screenFlash.classList.remove("active");
+      applyTorchIfNeeded(false);
+      return;
+    }
 
     const sw = sensorCanvas.width;
     const sh = sensorCanvas.height;
@@ -425,11 +477,19 @@
     const ctx = captureCanvas.getContext("2d");
     ctx.drawImage(sensorCanvas, sx, sy, cw, ch, 0, 0, cw, ch);
 
+    if (shouldFlash) {
+      setTimeout(() => {
+        screenFlash.classList.remove("active");
+        applyTorchIfNeeded(false);
+      }, 80);
+    }
+
     captureCanvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
-      setLatestMedia({ type: "photo", url, ext: "jpg" }, url);
-    }, "image/jpeg", 0.90);
+      setLatestMedia({ type: "photo", url, blob, ext: "jpg", mime: "image/jpeg" }, url);
+      saveMediaToDevice(latestMedia, true);
+    }, "image/jpeg", 0.92);
   }
 
   // WYSIWYG Video Recording from processed iPhone 4 sensorCanvas + mic audio
@@ -488,7 +548,8 @@
       const sy = (sensorCanvas.height - side) / 2;
       ctx.drawImage(sensorCanvas, sx, sy, side, side, 0, 0, 160, 160);
       const thumbUrl = captureCanvas.toDataURL("image/jpeg", 0.85);
-      setLatestMedia({ type: "video", url, ext }, thumbUrl);
+      setLatestMedia({ type: "video", url, blob, ext, mime: blobType }, thumbUrl);
+      saveMediaToDevice(latestMedia, true);
     };
 
     if (flashModes[flashIdx] === "on") {
@@ -530,6 +591,34 @@
     }
     latestMedia = media;
     if (thumbUrl) thumbImg.src = thumbUrl;
+  }
+
+  async function saveMediaToDevice(media, autoOnlyDesktop = false) {
+    if (!media || !media.blob) return;
+    const filename = `iphone4cam_${Date.now()}.${media.ext}`;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+
+    if (!autoOnlyDesktop && isIOS && navigator.canShare) {
+      try {
+        const file = new File([media.blob], filename, { type: media.mime || "application/octet-stream" });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: "Camera 4" });
+          return;
+        }
+      } catch {
+        // User cancelled share sheet or unsupported; fall back to download
+      }
+    }
+
+    // Automatic download on desktop or when Save is tapped
+    if (!isIOS || !autoOnlyDesktop) {
+      const a = document.createElement("a");
+      a.href = media.url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
   }
 
   // Event Listeners
@@ -585,10 +674,28 @@
 
   let touchStartX = null;
   viewfinder.addEventListener("touchstart", (e) => {
-    if (e.touches.length === 1) touchStartX = e.touches[0].clientX;
+    if (e.touches.length === 2) {
+      touchStartX = null;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDist = Math.hypot(dx, dy);
+      pinchStartZoom = zoomFactor;
+    } else if (e.touches.length === 1) {
+      touchStartX = e.touches[0].clientX;
+    }
+  }, { passive: true });
+
+  viewfinder.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 2 && pinchStartDist > 0) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      setZoom(pinchStartZoom * (dist / pinchStartDist));
+    }
   }, { passive: true });
 
   viewfinder.addEventListener("touchend", (e) => {
+    if (e.touches.length < 2) pinchStartDist = 0;
     if (touchStartX === null || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - touchStartX;
     touchStartX = null;
@@ -598,6 +705,12 @@
     const nextIdx = dx < 0 ? idx + 1 : idx - 1;
     if (order[nextIdx]) setMode(order[nextIdx]);
   }, { passive: true });
+
+  viewfinder.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const delta = -e.deltaY * 0.004;
+    setZoom(zoomFactor + delta);
+  }, { passive: false });
 
   thumbBtn.addEventListener("click", () => {
     if (isRecording || !latestMedia) return;
@@ -613,6 +726,13 @@
     downloadLink.href = latestMedia.url;
     downloadLink.download = `iphone4cam_${Date.now()}.${latestMedia.ext}`;
     previewModal.hidden = false;
+  });
+
+  downloadLink.addEventListener("click", (e) => {
+    if (/iPad|iPhone|iPod/.test(navigator.userAgent) && latestMedia) {
+      e.preventDefault();
+      saveMediaToDevice(latestMedia, false);
+    }
   });
 
   closePreviewBtn.addEventListener("click", () => {
