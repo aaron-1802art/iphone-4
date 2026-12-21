@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="Camera 4" />
+  <meta name="theme-color" content="#000000" />
+  <title>Camera 4</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="viewport-bg">
+    <section class="iphone4-stage" id="stage" aria-label="iPhone 4 Camera">
+      <!-- Top Bar -->
+      <header class="top-bar">
+        <button class="icon-btn flash-btn" id="flashBtn" aria-label="Flash mode" type="button">
+          <svg class="flash-svg" viewBox="0 0 18 22" width="14" height="18" aria-hidden="true">
+            <path id="flashBoltPath" d="M11 1L3 12h6l-2.5 9L15 10H9.2L11 1z" fill="currentColor" />
+            <line id="flashSlash" x1="2" y1="3" x2="16" y2="19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0" />
+          </svg>
+          <span class="flash-badge" id="flashBadge">AUTO</span>
+        </button>
+
+        <div class="timer-wrap" id="timerWrap">
+          <span class="rec-dot" id="recDot" aria-hidden="true"></span>
+          <time class="timer-text" id="timerText">00:00:00</time>
+        </div>
+
+        <button class="icon-btn switch-btn" id="switchBtn" aria-label="Switch camera" type="button">
+          <svg class="switch-svg" viewBox="0 0 26 20" width="22" height="17" aria-hidden="true">
+            <path d="M2 6.2A2.2 2.2 0 0 1 4.2 4H7.5L9.1 1.5h7.8L18.5 4h3.3A2.2 2.2 0 0 1 24 6.2v10.6A2.2 2.2 0 0 1 21.8 19H4.2A2.2 2.2 0 0 1 2 16.8V6.2z"
+                  fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+            <path d="M9.4 10.2a4 4 0 0 1 6.7-1.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+            <polyline points="16.5,6.8 16.4,9.1 14.1,8.9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M16.6 12.8a4 4 0 0 1-6.7 1.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+            <polyline points="9.5,16.2 9.6,13.9 11.9,14.1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </header>
+
+      <!-- Viewfinder -->
+      <div class="viewfinder" id="viewfinder">
+        <video id="cameraVideo" autoplay playsinline muted></video>
+        <div class="square-mask top-mask" id="topMask"></div>
+        <div class="square-mask bottom-mask" id="bottomMask"></div>
+        <div class="shutter-blink" id="shutterBlink"></div>
+        <div class="focus-reticle" id="focusReticle" aria-hidden="true"></div>
+        <div class="zoom-badge" id="zoomBadge">1.0x</div>
+        <div class="camera-status" id="cameraStatus">TAP TO ENABLE CAMERA</div>
+      </div>
+
+      <!-- Bottom Bar -->
+      <footer class="bottom-bar">
+        <div class="mode-selector" id="modeSelector" role="tablist" aria-label="Capture mode">
+          <div class="mode-track" id="modeTrack">
+            <button class="mode-item active" data-mode="video" type="button">VIDEO</button>
+            <button class="mode-item" data-mode="photo" type="button">PHOTO</button>
+            <button class="mode-item" data-mode="square" type="button">SQUARE</button>
+          </div>
+          <span class="mode-dot" aria-hidden="true"></span>
+        </div>
+
+        <div class="controls-row">
+          <button class="thumb-btn" id="thumbBtn" aria-label="Open last capture" type="button">
+            <img id="thumbImg" alt="" />
+          </button>
+
+          <button class="shutter-btn" id="shutterBtn" aria-label="Shutter" type="button">
+            <span class="shutter-ring"></span>
+            <span class="shutter-inner" id="shutterInner"></span>
+          </button>
+
+          <div class="right-spacer" aria-hidden="true"></div>
+        </div>
+      </footer>
+    </section>
+
+    <!-- Classic Media Preview Modal -->
+    <div class="preview-modal" id="previewModal" hidden>
+      <div class="preview-topbar">
+        <a class="preview-action" id="downloadLink" download="iphone4cam">Save</a>
+        <button class="preview-action" id="closePreviewBtn" type="button">Done</button>
+      </div>
+      <div class="preview-body">
+        <img id="previewImg" alt="Captured photo" hidden />
+        <video id="previewVideo" controls playsinline hidden></video>
+      </div>
+    </div>
+  </main>
+
+  <canvas id="captureCanvas" hidden></canvas>
+  <script src="app.js"></script>
+</body>
+</html>
