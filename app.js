@@ -106,54 +106,56 @@
       vec2 uv = coverUV(v_uv);
       vec2 texel = 1.9 / max(u_texSize, vec2(1.0));
 
-      // 2010 lens softness + slight chroma bleed
+      // 2010 lens softness + slight hazy micro-contrast
       vec3 c0 = texture(u_tex, uv).rgb;
       vec3 c1 = texture(u_tex, uv + vec2(texel.x, 0.0)).rgb;
       vec3 c2 = texture(u_tex, uv - vec2(texel.x, 0.0)).rgb;
       vec3 c3 = texture(u_tex, uv + vec2(0.0, texel.y)).rgb;
       vec3 c4 = texture(u_tex, uv - vec2(0.0, texel.y)).rgb;
-      vec3 col = c0 * 0.40 + (c1 + c2 + c3 + c4) * 0.15;
+      vec3 col = c0 * 0.36 + (c1 + c2 + c3 + c4) * 0.16;
 
-      // Wider optical halation / bloom on bright highlights
+      // 3-ring dreamy misty optical halation/bloom around bright lights & sky
       vec3 bloom = vec3(0.0);
       for (int i = 0; i < 8; i++) {
         float ang = float(i) * 0.785398;
-        vec2 off1 = vec2(cos(ang), sin(ang)) * texel * 5.0;
-        vec2 off2 = vec2(cos(ang + 0.39), sin(ang + 0.39)) * texel * 10.0;
-        vec3 s1 = texture(u_tex, clamp(uv + off1, 0.0, 1.0)).rgb;
-        vec3 s2 = texture(u_tex, clamp(uv + off2, 0.0, 1.0)).rgb;
+        vec2 o1 = vec2(cos(ang), sin(ang)) * texel * 4.5;
+        vec2 o2 = vec2(cos(ang + 0.39), sin(ang + 0.39)) * texel * 11.0;
+        vec2 o3 = vec2(cos(ang + 0.19), sin(ang + 0.19)) * texel * 20.0;
+        vec3 s1 = texture(u_tex, clamp(uv + o1, 0.0, 1.0)).rgb;
+        vec3 s2 = texture(u_tex, clamp(uv + o2, 0.0, 1.0)).rgb;
+        vec3 s3 = texture(u_tex, clamp(uv + o3, 0.0, 1.0)).rgb;
         float l1 = dot(s1, vec3(0.299, 0.587, 0.114));
         float l2 = dot(s2, vec3(0.299, 0.587, 0.114));
-        bloom += s1 * smoothstep(0.58, 0.95, l1) * 0.65 + s2 * smoothstep(0.65, 1.0, l2) * 0.35;
+        float l3 = dot(s3, vec3(0.299, 0.587, 0.114));
+        bloom += s1 * smoothstep(0.48, 0.92, l1) * 0.48
+               + s2 * smoothstep(0.55, 0.96, l2) * 0.34
+               + s3 * smoothstep(0.62, 1.00, l3) * 0.18;
       }
       bloom /= 8.0;
-      col += bloom * 0.58;
+      col += bloom * 0.78;
 
-      // Narrow 2010 dynamic range: deeper blacks + early highlight roll-off
-      col = max(col - vec3(0.025), vec3(0.0)) * 1.12;
-      col = pow(col, vec3(1.12));
-      col = col / (col + vec3(0.18)) * 1.18;
+      // Soft highlight roll-off + milky-lifted 2010 shadows (matching reference photos)
+      col = col / (col + vec3(0.22)) * 1.20;
+      col = mix(vec3(0.042, 0.038, 0.046), col, 0.92);
 
-      // Muted 2010 saturation + cool-neutral white balance (prevents reddish skin)
+      // Slightly muted vintage color + warm-olive/amber highlights & cool-charcoal shadows
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(luma), col, 0.80);
-      col *= vec3(0.96, 0.99, 1.04);
+      col = mix(vec3(luma), col, 0.82);
+      vec3 highlightTone = vec3(1.03, 1.00, 0.93);
+      vec3 shadowTone = vec3(0.95, 0.97, 1.03);
+      col *= mix(shadowTone, highlightTone, smoothstep(0.15, 0.85, luma));
 
-      // Cool navy-grey shadow floor
-      vec3 shadowFloor = vec3(0.010, 0.016, 0.030);
-      col = max(col, shadowFloor * (1.0 - smoothstep(0.0, 0.25, luma)));
-
-      // Animated 2010 CMOS low-light luminance + subtle chroma grain
-      vec2 grainCell = floor(v_uv * u_canvasSize * 0.85);
+      // Visible organic 2010 CMOS low-light grain
+      vec2 grainCell = floor(v_uv * u_canvasSize * 0.55);
       float nL = hash(grainCell + fract(u_time * 17.3) * 100.0) - 0.5;
       float nC = hash(grainCell + fract(u_time * 23.1) * 100.0 + 7.1) - 0.5;
-      float grainAmt = mix(0.065, 0.016, smoothstep(0.0, 0.55, luma));
-      col += vec3(nL * grainAmt + nC * grainAmt * 0.25, nL * grainAmt, nL * grainAmt - nC * grainAmt * 0.25);
+      float grainAmt = mix(0.085, 0.022, smoothstep(0.05, 0.65, luma));
+      col += vec3(nL * grainAmt + nC * grainAmt * 0.22, nL * grainAmt, nL * grainAmt - nC * grainAmt * 0.22);
 
       // Subtle 5-element lens vignette
       vec2 d = v_uv - 0.5;
-      float vig = 1.0 - dot(d, d) * 0.42;
-      col *= clamp(vig, 0.74, 1.0);
+      float vig = 1.0 - dot(d, d) * 0.38;
+      col *= clamp(vig, 0.76, 1.0);
 
       outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
