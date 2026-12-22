@@ -18,7 +18,12 @@
   const bottomMask = document.getElementById("bottomMask");
   const shutterBlink = document.getElementById("shutterBlink");
   const screenFlash = document.getElementById("screenFlash");
-  const focusReticle = document.getElementById("focusReticle");
+  const focusControl = document.getElementById("focusControl");
+  const expLineTop = document.getElementById("expLineTop");
+  const expLineBottom = document.getElementById("expLineBottom");
+  const exposureSun = document.getElementById("exposureSun");
+  const exposureReadout = document.getElementById("exposureReadout");
+  const evResetPill = document.getElementById("evResetPill");
   const zoomBadge = document.getElementById("zoomBadge");
 
   const flashBtn = document.getElementById("flashBtn");
@@ -50,7 +55,9 @@
     initInFlight: null,
     facingMode: "environment",
     hardwareZoom: false,
+    hwExposureRange: null, // { min, max } if device supports native exposureCompensation
     zoomFactor: 1.0,
+    exposureEV: 0.0,       // -2.0 to +2.0 EV (persists across captures until explicitly reset)
     isRecording: false,
     isCapturing: false,
     mediaRecorder: null,
@@ -73,7 +80,16 @@
   let micEnabled = false;
   let currentMode = "video";
   let latestMedia = null;
-  let focusTimeout = null;
+  let focusDimTimeout = null;
+  let focusHideTimeout = null;
+  let focusActive = false;
+  let lastTapMs = 0;
+  let isDraggingExposure = false;
+  let dragStartY = 0;
+  let dragStartX = 0;
+  let dragStartEV = 0;
+  let dragAxisLocked = null; // "v" | "h" | null
+  let didDragMove = false;
   let badgeTimeout = null;
   let zoomTimeout = null;
   let pinchStartDist = 0;
@@ -132,7 +148,8 @@
     previewEngine.render(videoEl, videoEl.videoWidth, videoEl.videoHeight, w, h, {
       time: ts * 0.001,
       mirror: camera.facingMode === "user",
-      zoom: camera.hardwareZoom ? 1.0 : camera.zoomFactor
+      zoom: camera.hardwareZoom ? 1.0 : camera.zoomFactor,
+      exposureEV: camera.hwExposureRange ? 0.0 : camera.exposureEV
     });
 
     const elapsed = performance.now() - t0;
@@ -188,18 +205,25 @@
         camera.stream = stream;
         videoEl.srcObject = stream;
         videoEl.classList.toggle("mirrored", camera.facingMode === "user");
-        await videoEl.play().catch(() => {});
+        await videoEl.play().catch(() => { });
 
         const track = stream.getVideoTracks()[0];
         if (track) {
           const caps = track.getCapabilities ? track.getCapabilities() : {};
           camera.hardwareZoom = Boolean(caps && caps.zoom);
+          camera.hwExposureRange = (caps && caps.exposureCompensation && typeof caps.exposureCompensation.min === "number")
+            ? { min: caps.exposureCompensation.min, max: caps.exposureCompensation.max }
+            : null;
           track.addEventListener("ended", () => {
             if (!document.hidden && camera.stream === stream) {
               camera.stream = null;
               initCamera();
             }
           });
+          // Reapply current user EV if hardware supports it
+          if (camera.hwExposureRange && camera.exposureEV !== 0) {
+            applyExposureEV(camera.exposureEV);
+          }
         }
 
         sensorCanvas.hidden = !previewEngine.supported;
@@ -235,6 +259,7 @@
     stopTracks(camera.fxStream);
     camera.fxStream = null;
     camera.hardwareZoom = false;
+    camera.hwExposureRange = null;
     videoEl.srcObject = null;
   }
 
@@ -255,6 +280,114 @@
     const track = camera.stream && camera.stream.getVideoTracks()[0];
     if (!track || !track.getCapabilities || !track.getCapabilities().torch) return;
     track.applyConstraints({ advanced: [{ torch: enabled }] }).catch(() => {});
+  }
+
+  // Native camera focus & exposure metering (only calls constraints actually supported by track)
+  function applyNativeFocusAndMetering(nx, ny) {
+    const track = camera.stream && camera.stream.getVideoTracks()[0];
+    if (!track || !track.getCapabilities) return;
+    const caps = track.getCapabilities();
+    const adv = {};
+
+    if (caps.pointsOfInterest) {
+      adv.pointsOfInterest = [{ x: nx, y: ny }];
+    }
+    if (Array.isArray(caps.focusMode)) {
+      if (caps.focusMode.includes("single-shot")) adv.focusMode = "single-shot";
+      else if (caps.focusMode.includes("continuous")) adv.focusMode = "continuous";
+    }
+    if (Array.isArray(caps.exposureMode)) {
+      if (caps.exposureMode.includes("single-shot")) adv.exposureMode = "single-shot";
+      else if (caps.exposureMode.includes("continuous")) adv.exposureMode = "continuous";
+    }
+
+    if (Object.keys(adv).length > 0) {
+      track.applyConstraints({ advanced: [adv] }).catch(() => {});
+    }
+  }
+
+  function applyExposureEV(ev) {
+    const clamped = Math.max(-2.0, Math.min(2.0, Math.round(ev * 20) / 20));
+    camera.exposureEV = clamped;
+
+    // Hardware exposureCompensation if actually supported; otherwise GPU pipeline handles it smoothly
+    if (camera.stream && camera.hwExposureRange) {
+      const track = camera.stream.getVideoTracks()[0];
+      if (track) {
+        const hwVal = Math.max(camera.hwExposureRange.min, Math.min(camera.hwExposureRange.max, clamped));
+        track.applyConstraints({ advanced: [{ exposureCompensation: hwVal }] }).catch(() => {});
+      }
+    }
+
+    updateExposureVisuals();
+  }
+
+  function updateExposureVisuals() {
+    const ev = camera.exposureEV;
+    // Map +2 EV -> top (10%), 0 EV -> center (50%), -2 EV -> bottom (90%)
+    const pct = 50 - (ev / 2.0) * 40;
+    exposureSun.style.top = `${pct}%`;
+
+    const gap = 11; // clear gap around sun icon
+    const topH = Math.max(0, pct - gap);
+    const botH = Math.max(0, 100 - pct - gap);
+    expLineTop.style.height = `${topH}%`;
+    expLineBottom.style.height = `${botH}%`;
+
+    const formatted = `${ev > 0 ? "+" : ""}${ev.toFixed(1)}`;
+    exposureReadout.textContent = formatted;
+    evResetPill.textContent = `${formatted} EV`;
+    evResetPill.classList.toggle("hidden", Math.abs(ev) < 0.05);
+  }
+
+  function scheduleFocusDismiss() {
+    clearTimeout(focusDimTimeout);
+    clearTimeout(focusHideTimeout);
+    focusControl.classList.remove("dimmed");
+
+    focusDimTimeout = setTimeout(() => {
+      if (!isDraggingExposure) focusControl.classList.add("dimmed");
+    }, 1800);
+
+    focusHideTimeout = setTimeout(() => {
+      if (!isDraggingExposure) {
+        focusControl.classList.remove("active", "dimmed", "adjusting", "pulsing");
+        focusActive = false;
+      }
+    }, 3400);
+  }
+
+  function triggerTapToFocus(clientX, clientY) {
+    const rect = viewfinder.getBoundingClientRect();
+    const rawX = clientX - rect.left;
+    const rawY = clientY - rect.top;
+    const margin = Math.max(40, rect.width * 0.12);
+    const clampedX = Math.min(Math.max(rawX, margin), rect.width - margin);
+    const clampedY = Math.min(Math.max(rawY, margin), rect.height - margin);
+
+    focusControl.style.left = `${clampedX}px`;
+    focusControl.style.top = `${clampedY}px`;
+    // Flip sun slider to the left side when tapped near right edge
+    focusControl.classList.toggle("flip-left", clampedX > rect.width * 0.68);
+    focusControl.classList.remove("pulsing", "dimmed", "adjusting");
+    void focusControl.offsetWidth;
+    focusControl.classList.add("active", "pulsing");
+    focusActive = true;
+
+    updateExposureVisuals();
+    scheduleFocusDismiss();
+
+    // Normalized device coordinates for physical camera metering
+    let nx = Math.min(Math.max(rawX / Math.max(rect.width, 1), 0), 1);
+    const ny = Math.min(Math.max(rawY / Math.max(rect.height, 1), 0), 1);
+    if (camera.facingMode === "user") nx = 1.0 - nx;
+    applyNativeFocusAndMetering(nx, ny);
+  }
+
+  function resetExposure() {
+    haptic(6);
+    applyExposureEV(0.0);
+    if (focusActive) scheduleFocusDismiss();
   }
 
   function setZoom(nextZoom) {
@@ -327,7 +460,8 @@
       const ok = eng.render(source, srcW, srcH, outW, outH, {
         time: performance.now() * 0.001,
         mirror: camera.facingMode === "user",
-        zoom: camera.hardwareZoom ? 1.0 : camera.zoomFactor
+        zoom: camera.hardwareZoom ? 1.0 : camera.zoomFactor,
+        exposureEV: camera.hwExposureRange ? 0.0 : camera.exposureEV
       });
       if (ok) {
         return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.95));
@@ -626,52 +760,208 @@
     }
   });
 
-  viewfinder.addEventListener("click", (e) => {
-    if (cameraStatus.contains(e.target)) return;
-    const rect = viewfinder.getBoundingClientRect();
-    const x = Math.min(Math.max(e.clientX - rect.left, 36), rect.width - 36);
-    const y = Math.min(Math.max(e.clientY - rect.top, 36), rect.height - 36);
-    focusReticle.style.left = `${x}px`;
-    focusReticle.style.top = `${y}px`;
-    focusReticle.classList.remove("active");
-    void focusReticle.offsetWidth;
-    focusReticle.classList.add("active");
-    clearTimeout(focusTimeout);
-    focusTimeout = setTimeout(() => focusReticle.classList.remove("active"), 1300);
+  // Explicit exposure reset (never auto-resets after capture)
+  evResetPill.addEventListener("click", (e) => {
+    e.stopPropagation();
+    resetExposure();
   });
 
-  let touchStartX = null;
+  // Prevent double-tap zoom / unwanted double-tap actions on viewfinder
+  viewfinder.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+  });
+
+  // Unified pointer/touch handler:
+  // - Single tap in viewfinder -> yellow focus square + native metering + sun slider
+  // - Vertical drag (anywhere on viewfinder while focus active, or directly on sun icon) -> exposure -2..+2 EV
+  // - Horizontal swipe (when not adjusting exposure) -> VIDEO / PHOTO / SQUARE mode switch
+  // - 2-finger pinch -> zoom
+  let activeTouchId = null;
+  let startedOnSun = false;
+  let lastTouchMs = 0;
+
   viewfinder.addEventListener("touchstart", (e) => {
+    lastTouchMs = Date.now();
+    if (cameraStatus.contains(e.target) || evResetPill.contains(e.target)) return;
+
     if (e.touches.length === 2) {
-      touchStartX = null;
+      isDraggingExposure = false;
+      activeTouchId = null;
+      dragAxisLocked = null;
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       pinchStartDist = Math.hypot(dx, dy);
       pinchStartZoom = camera.zoomFactor;
-    } else if (e.touches.length === 1) {
-      touchStartX = e.touches[0].clientX;
+      return;
     }
-  }, { passive: true });
+
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      activeTouchId = t.identifier;
+      dragStartX = t.clientX;
+      dragStartY = t.clientY;
+      dragStartEV = camera.exposureEV;
+      dragAxisLocked = null;
+      didDragMove = false;
+      startedOnSun = exposureSun.contains(e.target);
+      if (startedOnSun) {
+        isDraggingExposure = true;
+        dragAxisLocked = "v";
+        clearTimeout(focusDimTimeout);
+        clearTimeout(focusHideTimeout);
+        focusControl.classList.remove("dimmed");
+        focusControl.classList.add("adjusting");
+      }
+    }
+  }, { passive: false });
 
   viewfinder.addEventListener("touchmove", (e) => {
     if (e.touches.length === 2 && pinchStartDist > 0) {
+      e.preventDefault();
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       setZoom(pinchStartZoom * (Math.hypot(dx, dy) / pinchStartDist));
+      return;
     }
-  }, { passive: true });
+
+    if (e.touches.length !== 1 || activeTouchId === null) return;
+    const t = e.touches[0];
+    if (t.identifier !== activeTouchId) return;
+
+    const dx = t.clientX - dragStartX;
+    const dy = t.clientY - dragStartY;
+    if (Math.hypot(dx, dy) > 8) didDragMove = true;
+
+    if (!dragAxisLocked && Math.hypot(dx, dy) > 10) {
+      if (Math.abs(dy) >= Math.abs(dx) && (focusActive || startedOnSun)) {
+        dragAxisLocked = "v";
+        isDraggingExposure = true;
+        clearTimeout(focusDimTimeout);
+        clearTimeout(focusHideTimeout);
+        focusControl.classList.remove("dimmed");
+        focusControl.classList.add("adjusting");
+      } else if (Math.abs(dx) > Math.abs(dy) && !camera.isRecording) {
+        dragAxisLocked = "h";
+      }
+    }
+
+    if (dragAxisLocked === "v" && isDraggingExposure) {
+      e.preventDefault(); // Prevent Safari scroll/bounce while dragging exposure
+      const sensitivity = Math.max(120, viewfinder.getBoundingClientRect().height * 0.42);
+      const deltaEV = (-dy / sensitivity) * 4.0; // drag up = brighter (+EV), down = darker (-EV)
+      applyExposureEV(dragStartEV + deltaEV);
+    }
+  }, { passive: false });
 
   viewfinder.addEventListener("touchend", (e) => {
     if (e.touches.length < 2) pinchStartDist = 0;
-    if (touchStartX === null || e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0].clientX - touchStartX;
-    touchStartX = null;
-    if (Math.abs(dx) < 48) return;
-    const order = ["video", "photo", "square"];
-    const idx = order.indexOf(currentMode);
-    const nextIdx = dx < 0 ? idx + 1 : idx - 1;
-    if (order[nextIdx]) setMode(order[nextIdx]);
+
+    if (isDraggingExposure) {
+      isDraggingExposure = false;
+      focusControl.classList.remove("adjusting");
+      if (focusActive) scheduleFocusDismiss();
+      if (!didDragMove && startedOnSun) {
+        resetExposure();
+      }
+      activeTouchId = null;
+      dragAxisLocked = null;
+      startedOnSun = false;
+      return;
+    }
+
+    if (activeTouchId === null || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    if (t.identifier !== activeTouchId) return;
+    activeTouchId = null;
+
+    const dx = t.clientX - dragStartX;
+    if (dragAxisLocked === "h" && Math.abs(dx) >= 48) {
+      dragAxisLocked = null;
+      const order = ["video", "photo", "square"];
+      const idx = order.indexOf(currentMode);
+      const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+      if (order[nextIdx]) setMode(order[nextIdx]);
+      return;
+    }
+
+    dragAxisLocked = null;
+    if (!didDragMove) {
+      const now = Date.now();
+      if (now - lastTapMs < 280) {
+        lastTapMs = now; // Ignore rapid double-tap
+        return;
+      }
+      lastTapMs = now;
+      triggerTapToFocus(t.clientX, t.clientY);
+    }
+  }, { passive: false });
+
+  viewfinder.addEventListener("touchcancel", () => {
+    isDraggingExposure = false;
+    activeTouchId = null;
+    dragAxisLocked = null;
+    startedOnSun = false;
+    pinchStartDist = 0;
+    focusControl.classList.remove("adjusting");
+    if (focusActive) scheduleFocusDismiss();
   }, { passive: true });
+
+  // Desktop mouse support for tap-to-focus & vertical exposure drag
+  let mouseDown = false;
+  viewfinder.addEventListener("mousedown", (e) => {
+    if (Date.now() - lastTouchMs < 600) return;
+    if (e.button !== 0 || cameraStatus.contains(e.target) || evResetPill.contains(e.target)) return;
+    mouseDown = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragStartEV = camera.exposureEV;
+    didDragMove = false;
+    startedOnSun = exposureSun.contains(e.target);
+    if (startedOnSun) {
+      isDraggingExposure = true;
+      clearTimeout(focusDimTimeout);
+      clearTimeout(focusHideTimeout);
+      focusControl.classList.remove("dimmed");
+      focusControl.classList.add("adjusting");
+    }
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!mouseDown) return;
+    const dy = e.clientY - dragStartY;
+    if (Math.abs(dy) > 6) didDragMove = true;
+    if ((focusActive || startedOnSun) && didDragMove) {
+      isDraggingExposure = true;
+      clearTimeout(focusDimTimeout);
+      clearTimeout(focusHideTimeout);
+      focusControl.classList.remove("dimmed");
+      focusControl.classList.add("adjusting");
+      const sensitivity = Math.max(120, viewfinder.getBoundingClientRect().height * 0.42);
+      applyExposureEV(dragStartEV + (-dy / sensitivity) * 4.0);
+    }
+  });
+
+  window.addEventListener("mouseup", (e) => {
+    if (!mouseDown) return;
+    mouseDown = false;
+    if (isDraggingExposure) {
+      isDraggingExposure = false;
+      focusControl.classList.remove("adjusting");
+      if (focusActive) scheduleFocusDismiss();
+      if (!didDragMove && startedOnSun) resetExposure();
+      startedOnSun = false;
+      return;
+    }
+    if (!didDragMove && viewfinder.contains(e.target)) {
+      const now = Date.now();
+      if (now - lastTapMs < 280) {
+        lastTapMs = now;
+        return;
+      }
+      lastTapMs = now;
+      triggerTapToFocus(e.clientX, e.clientY);
+    }
+  });
 
   viewfinder.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -688,7 +978,7 @@
       previewImg.src = latestMedia.url;
     } else {
       previewVideo.src = latestMedia.url;
-      previewVideo.play().catch(() => {});
+      previewVideo.play().catch(() => { });
     }
     downloadLink.href = latestMedia.url;
     downloadLink.download = `camera01_${Date.now()}.${latestMedia.ext}`;
@@ -724,6 +1014,7 @@
   });
 
   // Instant Launch — One Camera. One Identity.
+  updateExposureVisuals();
   centerActiveMode();
   initCamera();
 })();

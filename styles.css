@@ -16,7 +16,8 @@
   -webkit-user-select: none;
 }
 
-html, body {
+html,
+body {
   width: 100%;
   height: 100%;
   background: var(--bg-black);
@@ -159,6 +160,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: none;
 }
 
 #cameraVideo {
@@ -195,8 +197,13 @@ html, body {
   pointer-events: none;
 }
 
-.top-mask { top: 0; }
-.bottom-mask { bottom: 0; }
+.top-mask {
+  top: 0;
+}
+
+.bottom-mask {
+  bottom: 0;
+}
 
 .shutter-blink {
   position: absolute;
@@ -226,25 +233,194 @@ html, body {
 }
 
 @keyframes shutterFlash {
-  0% { opacity: 0.85; }
-  100% { opacity: 0; }
+  0% {
+    opacity: 0.85;
+  }
+
+  100% {
+    opacity: 0;
+  }
 }
 
-.focus-reticle {
+/* Native-style yellow focus square + vertical sun exposure slider */
+.focus-control {
   position: absolute;
-  width: 18cqw;
-  height: 18cqw;
-  border: 0.35cqw solid rgba(100, 210, 255, 0.95);
+  width: 19cqw;
+  height: 19cqw;
   pointer-events: none;
   opacity: 0;
-  transform: translate(-50%, -50%) scale(1.3);
-  z-index: 3;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.25s ease;
+  z-index: 4;
 }
 
-.focus-reticle.active {
+.focus-control.active {
   opacity: 1;
-  transform: translate(-50%, -50%) scale(1);
-  transition: transform 0.16s ease-out, opacity 0.25s ease;
+  transition: opacity 0.14s ease;
+}
+
+.focus-control.dimmed {
+  opacity: 0.42;
+}
+
+.focus-square {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 0.38cqw solid #ffd60a;
+  box-shadow: 0 0 1cqw rgba(0, 0, 0, 0.45);
+  transform: scale(1);
+}
+
+.focus-control.pulsing .focus-square {
+  animation: focusLockPulse 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes focusLockPulse {
+  0% { transform: scale(1.36); opacity: 0.8; }
+  55% { transform: scale(0.96); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.focus-square .tick {
+  position: absolute;
+  background: #ffd60a;
+}
+
+.focus-square .tick-t {
+  width: 0.36cqw;
+  height: 1.8cqw;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.focus-square .tick-b {
+  width: 0.36cqw;
+  height: 1.8cqw;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.focus-square .tick-l {
+  width: 1.8cqw;
+  height: 0.36cqw;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.focus-square .tick-r {
+  width: 1.8cqw;
+  height: 0.36cqw;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.exposure-track {
+  position: absolute;
+  left: calc(100% + 2.4cqw);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6.2cqw;
+  height: 36cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.focus-control.flip-left .exposure-track {
+  left: auto;
+  right: calc(100% + 2.4cqw);
+}
+
+.exposure-line {
+  position: absolute;
+  left: 50%;
+  width: 0.34cqw;
+  transform: translateX(-50%);
+  background: rgba(255, 214, 10, 0.82);
+  border-radius: 1cqw;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.focus-control.adjusting .exposure-line {
+  opacity: 1;
+}
+
+.exposure-line-top {
+  top: 0;
+}
+
+.exposure-line-bottom {
+  bottom: 0;
+}
+
+.exposure-sun {
+  position: absolute;
+  left: 50%;
+  width: 5.8cqw;
+  height: 5.8cqw;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #ffd60a;
+  filter: drop-shadow(0 0 0.9cqw rgba(0, 0, 0, 0.55));
+  pointer-events: auto;
+  cursor: ns-resize;
+}
+
+.exposure-sun svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.exposure-readout {
+  position: absolute;
+  top: -5cqw;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 2.5cqw;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #ffd60a;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.focus-control.adjusting .exposure-readout {
+  opacity: 1;
+}
+
+.ev-reset-pill {
+  position: absolute;
+  top: 2.6cqw;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(6, 8, 18, 0.68);
+  border: 0.24cqw solid rgba(255, 214, 10, 0.65);
+  color: #ffd60a;
+  font-family: inherit;
+  font-size: 2.6cqw;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  padding: 0.7cqw 2.4cqw;
+  border-radius: 3cqw;
+  z-index: 4;
+  cursor: pointer;
+}
+
+.ev-reset-pill.hidden {
+  display: none;
 }
 
 .zoom-badge {

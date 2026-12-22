@@ -118,6 +118,7 @@
     uniform float u_mirror;
     uniform float u_zoom;
     uniform float u_flipY;
+    uniform float u_exposureEV;
 
     out vec4 outColor;
 
@@ -199,9 +200,14 @@
       // Compute skin-tone protection on ungraded natural color
       float skinMask = computeSkinMask(base);
 
-      // 3. Adaptive subtle exposure response (gently lifts dark twilight without washing out day)
-      float evShift = mix(-0.02, 0.12, nightFactor);
+      // 3. Adaptive subtle exposure + user EV compensation (-2 to +2 EV)
+      //    Applied gently so blue-violet shadows stay rich and amber highlights don't blow flat.
+      float evShift = mix(-0.02, 0.12, nightFactor) + u_exposureEV * 0.72;
       col *= exp2(evShift);
+      // Protect deep shadows from washing out at positive EV
+      float washGuard = max(u_exposureEV, 0.0) * 0.10;
+      float preLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(col, col * mix(0.88, 1.0, smoothstep(0.05, 0.55, preLum)), washGuard);
 
       // 4. Adaptive white balance: removes muddy yellow/green indoor casts while keeping twilight cool
       col.r *= 1.0 - warmCast * 0.14;
@@ -391,7 +397,7 @@
       this.uMeter = this._cacheUniforms(this.meterProg, ["u_tex"]);
       this.uSig = this._cacheUniforms(this.sigProg, [
         "u_tex", "u_bloomTex", "u_wideBloomTex", "u_sceneTex",
-        "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY"
+        "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY", "u_exposureEV"
       ]);
 
       this.posBright = gl.getAttribLocation(this.brightProg, "a_pos");
@@ -455,7 +461,7 @@
       }
       this._ensureFBOs(outW, outH);
 
-      const { time = 0, mirror = false, zoom = 1.0 } = opts;
+      const { time = 0, mirror = false, zoom = 1.0, exposureEV = 0.0 } = opts;
 
       // Single upload into reusable GPU texture
       gl.activeTexture(gl.TEXTURE0);
@@ -540,6 +546,7 @@
       gl.uniform1f(this.uSig.u_mirror, mirror ? 1.0 : 0.0);
       gl.uniform1f(this.uSig.u_zoom, zoom);
       gl.uniform1f(this.uSig.u_flipY, 1.0);
+      gl.uniform1f(this.uSig.u_exposureEV, exposureEV);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       return true;
@@ -566,3 +573,4 @@
 
   window.Camera01Engine = { SignatureCameraEngine };
 })();
+
