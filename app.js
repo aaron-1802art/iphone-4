@@ -6,6 +6,8 @@
   const sensorCanvas = document.getElementById("sensorCanvas");
   const viewfinder = document.getElementById("viewfinder");
   const cameraStatus = document.getElementById("cameraStatus");
+  const cameraStatusMsg = document.getElementById("cameraStatusMsg");
+  const cameraRetryBtn = document.getElementById("cameraRetryBtn");
   const topMask = document.getElementById("topMask");
   const bottomMask = document.getElementById("bottomMask");
   const shutterBlink = document.getElementById("shutterBlink");
@@ -16,6 +18,8 @@
   const flashBtn = document.getElementById("flashBtn");
   const flashSlash = document.getElementById("flashSlash");
   const flashBadge = document.getElementById("flashBadge");
+  const micBtn = document.getElementById("micBtn");
+  const micSlash = document.getElementById("micSlash");
   const switchBtn = document.getElementById("switchBtn");
   const timerWrap = document.getElementById("timerWrap");
   const timerText = document.getElementById("timerText");
@@ -33,33 +37,37 @@
   const closePreviewBtn = document.getElementById("closePreviewBtn");
   const captureCanvas = document.getElementById("captureCanvas");
 
-  // State
-  let stream = null;
+  // Camera Engine State
+  let cameraStream = null;
+  let micStream = null;
+  let initInFlight = null;
   let mediaRecorder = null;
   let recordedChunks = [];
   let facingMode = "environment";
   const flashModes = ["auto", "on", "off"];
   let flashIdx = 0;
+  let micEnabled = false; // Video audio disabled by default to never interrupt background music
   let currentMode = "video";
   let isRecording = false;
+  let isCapturingPhoto = false;
   let timerInterval = null;
   let recStartMs = 0;
   let latestMedia = null;
-  let audioCtx = null;
   let focusTimeout = null;
   let badgeTimeout = null;
   let zoomTimeout = null;
   let zoomFactor = 1.0;
+  let hardwareZoomSupported = false;
   let pinchStartDist = 0;
   let pinchStartZoom = 1.0;
   let rafId = null;
 
-  // WebGL2 iPhone 4 Sensor Pipeline
+  // WebGL2 iPhone 4 Sensor Pipeline (live viewfinder & full-res photo processing)
   let gl = null;
   let glProgram = null;
   let glTexture = null;
   let glUniforms = {};
-  let use2DFallback = false;
+  let webglReady = false;
 
   const VERT_SRC = `#version 300 es
     in vec2 a_pos;
@@ -70,12 +78,6 @@
     }
   `;
 
-  // Authentic 2010 iPhone 4 (OV5650) 5MP/720p CMOS sensor shader:
-  // - True 480p-class organic softness + slight chroma bleed
-  // - Narrow 2010 dynamic range: crushed shadows + early highlight clipping
-  // - Strong optical bloom/halation on bright lights & sunlit edges
-  // - Cool-neutral 2010 white balance (muted saturation, no modern oversaturation)
-  // - Low-light CMOS luminance/chroma grain + subtle lens vignette
   const FRAG_SRC = `#version 300 es
     precision mediump float;
     in vec2 v_uv;
@@ -113,7 +115,6 @@
       vec2 uv = coverUV(v_uv);
       vec2 texel = 1.9 / max(u_texSize, vec2(1.0));
 
-      // 2010 lens softness + slight hazy micro-contrast
       vec3 c0 = texture(u_tex, uv).rgb;
       vec3 c1 = texture(u_tex, uv + vec2(texel.x, 0.0)).rgb;
       vec3 c2 = texture(u_tex, uv - vec2(texel.x, 0.0)).rgb;
@@ -121,7 +122,6 @@
       vec3 c4 = texture(u_tex, uv - vec2(0.0, texel.y)).rgb;
       vec3 col = c0 * 0.36 + (c1 + c2 + c3 + c4) * 0.16;
 
-      // 3-ring dreamy misty optical halation/bloom around bright lights & sky
       vec3 bloom = vec3(0.0);
       for (int i = 0; i < 8; i++) {
         float ang = float(i) * 0.785398;
@@ -141,26 +141,22 @@
       bloom /= 8.0;
       col += bloom * 0.78;
 
-      // Deep dark indigo-charcoal silhouettes + bright blooming point lights (matching Pin_on_Landscapes)
       col = max(col - vec3(0.018), vec3(0.0)) * 1.10;
       col = col / (col + vec3(0.16)) * 1.16;
       col = mix(vec3(0.012, 0.016, 0.028), col, 0.98);
 
-      // Vibrant blues/reds in highlights & lights, deep moody shadows
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(luma), col, 1.10);
       vec3 highlightTone = vec3(1.03, 1.00, 0.94);
       vec3 shadowTone = vec3(0.92, 0.96, 1.08);
       col *= mix(shadowTone, highlightTone, smoothstep(0.15, 0.82, luma));
 
-      // Visible organic 2010 CMOS low-light grain
       vec2 grainCell = floor(v_uv * u_canvasSize * 0.70);
       float nL = hash(grainCell + fract(u_time * 17.3) * 100.0) - 0.5;
       float nC = hash(grainCell + fract(u_time * 23.1) * 100.0 + 7.1) - 0.5;
       float grainAmt = mix(0.075, 0.018, smoothstep(0.04, 0.60, luma));
       col += vec3(nL * grainAmt + nC * grainAmt * 0.25, nL * grainAmt, nL * grainAmt - nC * grainAmt * 0.25);
 
-      // Subtle 5-element lens vignette
       vec2 d = v_uv - 0.5;
       float vig = 1.0 - dot(d, d) * 0.40;
       col *= clamp(vig, 0.74, 1.0);
@@ -169,65 +165,74 @@
     }
   `;
 
-  function initWebGL() {
-    gl = sensorCanvas.getContext("webgl2", { preserveDrawingBuffer: true, alpha: false });
-    if (!gl) {
-      use2DFallback = true;
-      return;
-    }
+  function createPipeline(canvasEl) {
+    const ctx = canvasEl.getContext("webgl2", { preserveDrawingBuffer: true, alpha: false });
+    if (!ctx) return null;
 
     const compile = (type, src) => {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) return null;
+      const s = ctx.createShader(type);
+      ctx.shaderSource(s, src);
+      ctx.compileShader(s);
+      if (!ctx.getShaderParameter(s, ctx.COMPILE_STATUS)) return null;
       return s;
     };
 
-    const vs = compile(gl.VERTEX_SHADER, VERT_SRC);
-    const fs = compile(gl.FRAGMENT_SHADER, FRAG_SRC);
-    if (!vs || !fs) {
-      use2DFallback = true;
-      return;
-    }
+    const vs = compile(ctx.VERTEX_SHADER, VERT_SRC);
+    const fs = compile(ctx.FRAGMENT_SHADER, FRAG_SRC);
+    if (!vs || !fs) return null;
 
-    glProgram = gl.createProgram();
-    gl.attachShader(glProgram, vs);
-    gl.attachShader(glProgram, fs);
-    gl.linkProgram(glProgram);
-    if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
-      use2DFallback = true;
-      return;
-    }
+    const prog = ctx.createProgram();
+    ctx.attachShader(prog, vs);
+    ctx.attachShader(prog, fs);
+    ctx.linkProgram(prog);
+    if (!ctx.getProgramParameter(prog, ctx.LINK_STATUS)) return null;
 
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const buf = ctx.createBuffer();
+    ctx.bindBuffer(ctx.ARRAY_BUFFER, buf);
+    ctx.bufferData(ctx.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), ctx.STATIC_DRAW);
 
-    const posLoc = gl.getAttribLocation(glProgram, "a_pos");
-    gl.enableVertexAttribArray(posLoc);
-    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+    const posLoc = ctx.getAttribLocation(prog, "a_pos");
+    ctx.enableVertexAttribArray(posLoc);
+    ctx.vertexAttribPointer(posLoc, 2, ctx.FLOAT, false, 0, 0);
 
-    glTexture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, glTexture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const tex = ctx.createTexture();
+    ctx.bindTexture(ctx.TEXTURE_2D, tex);
+    ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_S, ctx.CLAMP_TO_EDGE);
+    ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.CLAMP_TO_EDGE);
+    ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MIN_FILTER, ctx.LINEAR);
+    ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MAG_FILTER, ctx.LINEAR);
 
-    glUniforms = {
-      tex: gl.getUniformLocation(glProgram, "u_tex"),
-      texSize: gl.getUniformLocation(glProgram, "u_texSize"),
-      canvasSize: gl.getUniformLocation(glProgram, "u_canvasSize"),
-      time: gl.getUniformLocation(glProgram, "u_time"),
-      mirror: gl.getUniformLocation(glProgram, "u_mirror"),
-      zoom: gl.getUniformLocation(glProgram, "u_zoom")
+    return {
+      gl: ctx,
+      program: prog,
+      texture: tex,
+      uniforms: {
+        tex: ctx.getUniformLocation(prog, "u_tex"),
+        texSize: ctx.getUniformLocation(prog, "u_texSize"),
+        canvasSize: ctx.getUniformLocation(prog, "u_canvasSize"),
+        time: ctx.getUniformLocation(prog, "u_time"),
+        mirror: ctx.getUniformLocation(prog, "u_mirror"),
+        zoom: ctx.getUniformLocation(prog, "u_zoom")
+      }
     };
+  }
+
+  function initViewfinderShader() {
+    const pipeline = createPipeline(sensorCanvas);
+    if (!pipeline) {
+      sensorCanvas.hidden = true;
+      webglReady = false;
+      return;
+    }
+    gl = pipeline.gl;
+    glProgram = pipeline.program;
+    glTexture = pipeline.texture;
+    glUniforms = pipeline.uniforms;
+    webglReady = true;
   }
 
   function resizeSensorCanvas() {
     const rect = viewfinder.getBoundingClientRect();
-    // Authentic 2010 360p-class low-res softness upscaled smoothly
     const targetW = Math.max(280, Math.min(360, Math.round(rect.width)));
     const targetH = Math.max(280, Math.round(targetW * (rect.height / Math.max(rect.width, 1))));
     if (sensorCanvas.width !== targetW || sensorCanvas.height !== targetH) {
@@ -239,23 +244,14 @@
   let lastFrameMs = 0;
   function renderFrame(ts) {
     rafId = requestAnimationFrame(renderFrame);
-    // Authentic 24fps low-light shutter pacing
+    if (!webglReady || !cameraStream || videoEl.readyState < 2 || videoEl.videoWidth === 0) return;
     if (ts - lastFrameMs < 40) return;
     lastFrameMs = ts;
-    if (!stream || videoEl.readyState < 2 || videoEl.videoWidth === 0) return;
 
     resizeSensorCanvas();
 
-    if (use2DFallback) {
-      const ctx = sensorCanvas.getContext("2d");
-      ctx.filter = "contrast(1.16) saturate(0.92) brightness(0.92)";
-      ctx.drawImage(videoEl, 0, 0, sensorCanvas.width, sensorCanvas.height);
-      return;
-    }
-
     gl.viewport(0, 0, sensorCanvas.width, sensorCanvas.height);
     gl.useProgram(glProgram);
-
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, glTexture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, videoEl);
@@ -265,123 +261,144 @@
     gl.uniform2f(glUniforms.canvasSize, sensorCanvas.width, sensorCanvas.height);
     gl.uniform1f(glUniforms.time, ts * 0.001);
     gl.uniform1f(glUniforms.mirror, facingMode === "user" ? 1.0 : 0.0);
-    gl.uniform1f(glUniforms.zoom, zoomFactor);
+    gl.uniform1f(glUniforms.zoom, hardwareZoomSupported ? 1.0 : zoomFactor);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
-  // Synthesized vintage iOS camera sounds via Web Audio API
-  function ensureAudio() {
-    if (!audioCtx) {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (Ctx) audioCtx = new Ctx();
-    }
-    if (audioCtx && audioCtx.state === "suspended") {
-      audioCtx.resume().catch(() => {});
+  function startRenderLoop() {
+    if (!rafId) {
+      rafId = requestAnimationFrame(renderFrame);
     }
   }
 
-  function playTone(freq, duration, delay = 0, gainVal = 0.12) {
-    ensureAudio();
-    if (!audioCtx) return;
-    const now = audioCtx.currentTime + delay;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(gainVal, now + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.01);
+  function stopRenderLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
   }
 
-  function playShutterSound() {
-    ensureAudio();
-    if (!audioCtx) return;
-    const clickAt = (offset) => {
-      const len = Math.floor(audioCtx.sampleRate * 0.045);
-      const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        const env = Math.exp((-i / audioCtx.sampleRate) * 140);
-        data[i] = (Math.random() * 2 - 1) * env * 0.55;
+  // Subtle silent tactile haptic (never uses AudioContext so background music is untouched)
+  function haptic(ms = 10) {
+    if (navigator.vibrate) {
+      navigator.vibrate(ms);
+    }
+  }
+
+  function showCameraNotice(message) {
+    cameraStatusMsg.textContent = message;
+    cameraStatus.classList.remove("hidden");
+  }
+
+  function hideCameraNotice() {
+    cameraStatus.classList.add("hidden");
+  }
+
+  function stopStreamTracks(targetStream) {
+    if (!targetStream) return;
+    targetStream.getTracks().forEach((track) => {
+      try {
+        track.stop();
+      } catch {
+        // Ignore stop errors on already-ended tracks
       }
-      const src = audioCtx.createBufferSource();
-      src.buffer = buf;
-      const filter = audioCtx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.value = 1800;
-      src.connect(filter);
-      filter.connect(audioCtx.destination);
-      src.start(audioCtx.currentTime + offset);
-    };
-    clickAt(0);
-    clickAt(0.048);
-    if (navigator.vibrate) navigator.vibrate(15);
+    });
   }
 
-  function playRecordStartSound() {
-    playTone(880, 0.07, 0, 0.14);
-    playTone(1174.66, 0.09, 0.065, 0.14);
-    if (navigator.vibrate) navigator.vibrate(15);
-  }
-
-  function playRecordStopSound() {
-    playTone(1174.66, 0.07, 0, 0.14);
-    playTone(783.99, 0.09, 0.065, 0.14);
-    if (navigator.vibrate) navigator.vibrate(15);
-  }
-
-  function playTickSound() {
-    playTone(1200, 0.025, 0, 0.06);
-    if (navigator.vibrate) navigator.vibrate(6);
-  }
-
-  // Camera Initialization
-  async function startCamera() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      cameraStatus.textContent = "CAMERA UNAVAILABLE IN THIS BROWSER";
-      cameraStatus.classList.remove("hidden");
-      return;
+  function stopCamera() {
+    if (isRecording) {
+      stopRecording();
     }
+    stopRenderLoop();
+    stopStreamTracks(cameraStream);
+    cameraStream = null;
+    stopStreamTracks(micStream);
+    micStream = null;
+    hardwareZoomSupported = false;
+    videoEl.srcObject = null;
+  }
 
-    if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
-      stream = null;
-    }
+  // Real Device Camera Initialization (video-only by default to preserve background audio)
+  async function initCamera() {
+    if (initInFlight) return initInFlight;
 
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        },
-        audio: currentMode === "video"
-      });
-      videoEl.srcObject = stream;
-      await videoEl.play().catch(() => {});
-      cameraStatus.classList.add("hidden");
-      applyTorchIfNeeded(false);
-    } catch {
-      cameraStatus.textContent = "TAP TO ALLOW CAMERA ACCESS";
-      cameraStatus.classList.remove("hidden");
-    }
+    initInFlight = (async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showCameraNotice("Camera API is unavailable in this browser.");
+        return;
+      }
+
+      // Always stop old tracks before opening a new stream
+      stopStreamTracks(cameraStream);
+      cameraStream = null;
+      videoEl.srcObject = null;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          },
+          audio: false
+        });
+
+        // If page was backgrounded while awaiting permission, release immediately
+        if (document.hidden) {
+          stopStreamTracks(stream);
+          return;
+        }
+
+        cameraStream = stream;
+        videoEl.srcObject = stream;
+        videoEl.classList.toggle("mirrored", facingMode === "user");
+        await videoEl.play().catch(() => {});
+
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+          const caps = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {};
+          hardwareZoomSupported = Boolean(caps && caps.zoom);
+          videoTrack.addEventListener("ended", () => {
+            if (!document.hidden && cameraStream === stream) {
+              cameraStream = null;
+              initCamera();
+            }
+          });
+        }
+
+        hideCameraNotice();
+        zoomFactor = 1.0;
+        startRenderLoop();
+      } catch (err) {
+        const name = err && err.name ? err.name : "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          showCameraNotice("Camera permission denied. Enable Camera access in device Settings.");
+        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+          showCameraNotice("No camera hardware found on this device.");
+        } else if (name === "NotReadableError" || name === "TrackStartError") {
+          showCameraNotice("Camera is in use by another app. Close it and tap Retry.");
+        } else {
+          showCameraNotice("Unable to access camera. Check permissions in Settings.");
+        }
+      } finally {
+        initInFlight = null;
+      }
+    })();
+
+    return initInFlight;
   }
 
   function hasHardwareTorch() {
-    if (!stream) return false;
-    const track = stream.getVideoTracks()[0];
+    if (!cameraStream) return false;
+    const track = cameraStream.getVideoTracks()[0];
     if (!track || !track.getCapabilities) return false;
     return Boolean(track.getCapabilities().torch);
   }
 
   function applyTorchIfNeeded(enabled) {
-    if (!stream) return;
-    const track = stream.getVideoTracks()[0];
+    if (!cameraStream) return;
+    const track = cameraStream.getVideoTracks()[0];
     if (!track || !track.getCapabilities) return;
     const caps = track.getCapabilities();
     if (caps.torch) {
@@ -391,8 +408,8 @@
 
   function setZoom(nextZoom) {
     zoomFactor = Math.max(1.0, Math.min(4.0, nextZoom));
-    if (stream) {
-      const track = stream.getVideoTracks()[0];
+    if (cameraStream && hardwareZoomSupported) {
+      const track = cameraStream.getVideoTracks()[0];
       if (track && track.getCapabilities) {
         const caps = track.getCapabilities();
         if (caps.zoom) {
@@ -417,13 +434,14 @@
 
   function setMode(mode) {
     if (isRecording || mode === currentMode) return;
-    playTickSound();
+    haptic(6);
     currentMode = mode;
     modeItems.forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
     centerActiveMode();
 
     shutterBtn.classList.toggle("photo-mode", mode !== "video");
     timerWrap.classList.toggle("hidden-mode", mode !== "video");
+    micBtn.classList.toggle("hidden-mode", mode !== "video");
     updateSquareMasks();
   }
 
@@ -439,65 +457,123 @@
     bottomMask.style.height = `${diff}px`;
   }
 
-  // WYSIWYG Photo Capture from processed iPhone 4 sensorCanvas
-  async function capturePhoto() {
-    const flashMode = flashModes[flashIdx];
-    const shouldFlash = flashMode === "on" || (flashMode === "auto" && facingMode === "user");
-
-    if (shouldFlash) {
-      if (facingMode === "environment" && hasHardwareTorch()) {
-        applyTorchIfNeeded(true);
-        await new Promise((r) => setTimeout(r, 180));
-      } else {
-        screenFlash.classList.add("active");
-        await new Promise((r) => setTimeout(r, 140));
+  // Real Full-Resolution Image Processing helper (preserves real camera resolution & aspect ratio)
+  function processImageSourceToBlob(source, srcW, srcH) {
+    return new Promise((resolve) => {
+      let outW = srcW;
+      let outH = srcH;
+      if (currentMode === "square") {
+        const side = Math.min(srcW, srcH);
+        outW = side;
+        outH = side;
       }
-    }
 
-    playShutterSound();
-    shutterBlink.classList.remove("flash");
-    void shutterBlink.offsetWidth;
-    shutterBlink.classList.add("flash");
+      const offCanvas = document.createElement("canvas");
+      offCanvas.width = outW;
+      offCanvas.height = outH;
+      const pipeline = createPipeline(offCanvas);
 
-    if (!stream || sensorCanvas.width === 0) {
-      screenFlash.classList.remove("active");
-      applyTorchIfNeeded(false);
+      if (pipeline) {
+        const pgl = pipeline.gl;
+        pgl.viewport(0, 0, outW, outH);
+        pgl.useProgram(pipeline.program);
+        pgl.activeTexture(pgl.TEXTURE0);
+        pgl.bindTexture(pgl.TEXTURE_2D, pipeline.texture);
+        pgl.texImage2D(pgl.TEXTURE_2D, 0, pgl.RGBA, pgl.RGBA, pgl.UNSIGNED_BYTE, source);
+
+        pgl.uniform1i(pipeline.uniforms.tex, 0);
+        pgl.uniform2f(pipeline.uniforms.texSize, srcW, srcH);
+        pgl.uniform2f(pipeline.uniforms.canvasSize, outW, outH);
+        pgl.uniform1f(pipeline.uniforms.time, performance.now() * 0.001);
+        pgl.uniform1f(pipeline.uniforms.mirror, facingMode === "user" ? 1.0 : 0.0);
+        pgl.uniform1f(pipeline.uniforms.zoom, hardwareZoomSupported ? 1.0 : zoomFactor);
+        pgl.drawArrays(pgl.TRIANGLE_STRIP, 0, 4);
+
+        offCanvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.92);
+        return;
+      }
+
+      // 2D fallback at actual camera resolution
+      captureCanvas.width = outW;
+      captureCanvas.height = outH;
+      const ctx = captureCanvas.getContext("2d");
+      const sx = (srcW - outW) / 2;
+      const sy = (srcH - outH) / 2;
+      if (facingMode === "user") {
+        ctx.translate(outW, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(source, sx, sy, outW, outH, 0, 0, outW, outH);
+      captureCanvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.92);
+    });
+  }
+
+  // Real Photo Capture (uses ImageCapture.takePhoto when supported, else full-res videoEl stream)
+  async function capturePhoto() {
+    if (isCapturingPhoto) return;
+    if (!cameraStream || videoEl.videoWidth === 0) {
+      await initCamera();
       return;
     }
 
-    const sw = sensorCanvas.width;
-    const sh = sensorCanvas.height;
-    let sx = 0, sy = 0, cw = sw, ch = sh;
+    isCapturingPhoto = true;
+    const flashMode = flashModes[flashIdx];
+    const shouldFlash = flashMode === "on" || (flashMode === "auto" && facingMode === "user");
 
-    if (currentMode === "square") {
-      const side = Math.min(sw, sh);
-      sx = (sw - side) / 2;
-      sy = (sh - side) / 2;
-      cw = side;
-      ch = side;
+    try {
+      if (shouldFlash) {
+        if (facingMode === "environment" && hasHardwareTorch()) {
+          applyTorchIfNeeded(true);
+          await new Promise((r) => setTimeout(r, 180));
+        } else {
+          screenFlash.classList.add("active");
+          await new Promise((r) => setTimeout(r, 140));
+        }
+      }
+
+      haptic(15);
+      shutterBlink.classList.remove("flash");
+      void shutterBlink.offsetWidth;
+      shutterBlink.classList.add("flash");
+
+      let photoBlob = null;
+      const videoTrack = cameraStream.getVideoTracks()[0];
+
+      // Attempt ImageCapture.takePhoto() where supported
+      if (videoTrack && typeof ImageCapture !== "undefined") {
+        try {
+          const ic = new ImageCapture(videoTrack);
+          const rawBlob = await ic.takePhoto();
+          const bitmap = await createImageBitmap(rawBlob);
+          photoBlob = await processImageSourceToBlob(bitmap, bitmap.width, bitmap.height);
+          bitmap.close();
+        } catch {
+          photoBlob = null;
+        }
+      }
+
+      // Fallback / iOS Safari path: capture directly from live camera video stream at native resolution
+      if (!photoBlob && videoEl.videoWidth > 0) {
+        photoBlob = await processImageSourceToBlob(videoEl, videoEl.videoWidth, videoEl.videoHeight);
+      }
+
+      if (photoBlob) {
+        const url = URL.createObjectURL(photoBlob);
+        setLatestMedia({ type: "photo", url, blob: photoBlob, ext: "jpg", mime: "image/jpeg" }, url);
+        saveMediaToDevice(latestMedia, true);
+      }
+    } finally {
+      if (shouldFlash) {
+        setTimeout(() => {
+          screenFlash.classList.remove("active");
+          applyTorchIfNeeded(false);
+        }, 80);
+      }
+      isCapturingPhoto = false;
     }
-
-    captureCanvas.width = cw;
-    captureCanvas.height = ch;
-    const ctx = captureCanvas.getContext("2d");
-    ctx.drawImage(sensorCanvas, sx, sy, cw, ch, 0, 0, cw, ch);
-
-    if (shouldFlash) {
-      setTimeout(() => {
-        screenFlash.classList.remove("active");
-        applyTorchIfNeeded(false);
-      }, 80);
-    }
-
-    captureCanvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      setLatestMedia({ type: "photo", url, blob, ext: "jpg", mime: "image/jpeg" }, url);
-      saveMediaToDevice(latestMedia, true);
-    }, "image/jpeg", 0.92);
   }
 
-  // WYSIWYG Video Recording from processed iPhone 4 sensorCanvas + mic audio
+  // Real Video Recording directly from actual camera MediaStream (+ separate optional mic)
   function toggleRecording() {
     if (!isRecording) {
       startRecording();
@@ -506,33 +582,45 @@
     }
   }
 
-  function startRecording() {
-    if (!stream) {
-      startCamera();
-      return;
+  async function startRecording() {
+    if (!cameraStream) {
+      await initCamera();
+      if (!cameraStream) return;
     }
-    playRecordStartSound();
+
+    haptic(15);
     recordedChunks = [];
 
-    const canvasStream = sensorCanvas.captureStream ? sensorCanvas.captureStream(24) : stream;
-    const combinedTracks = [...canvasStream.getVideoTracks()];
-    stream.getAudioTracks().forEach((t) => combinedTracks.push(t));
-    const recordStream = new MediaStream(combinedTracks);
+    const tracks = [...cameraStream.getVideoTracks()];
+
+    // Request microphone audio separately ONLY if user explicitly enabled mic in VIDEO mode
+    if (micEnabled) {
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micStream.getAudioTracks().forEach((t) => tracks.push(t));
+      } catch {
+        micStream = null;
+      }
+    }
+
+    const recordStream = new MediaStream(tracks);
 
     const mimeTypes = [
       "video/mp4;codecs=avc1",
+      "video/mp4",
       "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
       "video/webm"
     ];
-    const mimeType = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+    const mimeType = mimeTypes.find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
 
-    const recOpts = mimeType
-      ? { mimeType, videoBitsPerSecond: 900000 }
-      : { videoBitsPerSecond: 900000 };
     try {
-      mediaRecorder = new MediaRecorder(recordStream, recOpts);
+      mediaRecorder = mimeType ? new MediaRecorder(recordStream, { mimeType }) : new MediaRecorder(recordStream);
     } catch {
-      mediaRecorder = new MediaRecorder(recordStream);
+      stopStreamTracks(micStream);
+      micStream = null;
+      showCameraNotice("Video recording is not supported in this browser.");
+      return;
     }
 
     mediaRecorder.ondataavailable = (e) => {
@@ -540,19 +628,26 @@
     };
 
     mediaRecorder.onstop = () => {
-      const blobType = mediaRecorder.mimeType || "video/webm";
-      const ext = blobType.includes("mp4") ? "mp4" : "webm";
+      stopStreamTracks(micStream);
+      micStream = null;
+
+      const blobType = mediaRecorder.mimeType || (mimeType || "video/mp4");
+      const ext = blobType.includes("webm") ? "webm" : "mp4";
       const blob = new Blob(recordedChunks, { type: blobType });
       const url = URL.createObjectURL(blob);
 
-      captureCanvas.width = 160;
-      captureCanvas.height = 160;
-      const ctx = captureCanvas.getContext("2d");
-      const side = Math.min(sensorCanvas.width, sensorCanvas.height);
-      const sx = (sensorCanvas.width - side) / 2;
-      const sy = (sensorCanvas.height - side) / 2;
-      ctx.drawImage(sensorCanvas, sx, sy, side, side, 0, 0, 160, 160);
-      const thumbUrl = captureCanvas.toDataURL("image/jpeg", 0.85);
+      let thumbUrl = "";
+      if (videoEl.videoWidth > 0) {
+        captureCanvas.width = 160;
+        captureCanvas.height = 160;
+        const ctx = captureCanvas.getContext("2d");
+        const side = Math.min(videoEl.videoWidth, videoEl.videoHeight);
+        const sx = (videoEl.videoWidth - side) / 2;
+        const sy = (videoEl.videoHeight - side) / 2;
+        ctx.drawImage(videoEl, sx, sy, side, side, 0, 0, 160, 160);
+        thumbUrl = captureCanvas.toDataURL("image/jpeg", 0.85);
+      }
+
       setLatestMedia({ type: "video", url, blob, ext, mime: blobType }, thumbUrl);
       saveMediaToDevice(latestMedia, true);
     };
@@ -578,15 +673,19 @@
   }
 
   function stopRecording() {
-    playRecordStopSound();
+    haptic(15);
     applyTorchIfNeeded(false);
     if (mediaRecorder && mediaRecorder.state !== "inactive") {
       mediaRecorder.stop();
+    } else {
+      stopStreamTracks(micStream);
+      micStream = null;
     }
     isRecording = false;
     stage.classList.remove("is-recording");
     shutterBtn.classList.remove("recording");
     clearInterval(timerInterval);
+    timerInterval = null;
     timerText.textContent = "00:00:00";
   }
 
@@ -615,7 +714,6 @@
       }
     }
 
-    // Automatic download on desktop or when Save is tapped
     if (!isIOS || !autoOnlyDesktop) {
       const a = document.createElement("a");
       a.href = media.url;
@@ -629,7 +727,7 @@
   // Event Listeners
   flashBtn.addEventListener("click", () => {
     if (isRecording) return;
-    playTickSound();
+    haptic(6);
     flashIdx = (flashIdx + 1) % flashModes.length;
     const mode = flashModes[flashIdx];
     flashBtn.classList.toggle("is-on", mode === "on");
@@ -641,11 +739,25 @@
     badgeTimeout = setTimeout(() => flashBadge.classList.remove("visible"), 1100);
   });
 
+  micBtn.addEventListener("click", () => {
+    if (isRecording || currentMode !== "video") return;
+    haptic(6);
+    micEnabled = !micEnabled;
+    micBtn.classList.toggle("is-on", micEnabled);
+    micBtn.classList.toggle("is-off", !micEnabled);
+    micSlash.setAttribute("opacity", micEnabled ? "0" : "1");
+  });
+
   switchBtn.addEventListener("click", () => {
     if (isRecording) return;
-    playTickSound();
+    haptic(6);
     facingMode = facingMode === "environment" ? "user" : "environment";
-    startCamera();
+    initCamera();
+  });
+
+  cameraRetryBtn.addEventListener("click", () => {
+    haptic(6);
+    initCamera();
   });
 
   modeItems.forEach((btn) => {
@@ -661,10 +773,7 @@
   });
 
   viewfinder.addEventListener("click", (e) => {
-    if (e.target === cameraStatus) {
-      startCamera();
-      return;
-    }
+    if (cameraStatus.contains(e.target)) return;
     const rect = viewfinder.getBoundingClientRect();
     const x = Math.min(Math.max(e.clientX - rect.left, 36), rect.width - 36);
     const y = Math.min(Math.max(e.clientY - rect.top, 36), rect.height - 36);
@@ -719,7 +828,7 @@
 
   thumbBtn.addEventListener("click", () => {
     if (isRecording || !latestMedia) return;
-    playTickSound();
+    haptic(6);
     previewImg.hidden = latestMedia.type !== "photo";
     previewVideo.hidden = latestMedia.type !== "video";
     if (latestMedia.type === "photo") {
@@ -745,14 +854,25 @@
     previewModal.hidden = true;
   });
 
+  // Camera Lifecycle: background/foreground & exit cleanup
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopCamera();
+    } else {
+      initCamera();
+    }
+  });
+
+  window.addEventListener("pagehide", stopCamera);
+  window.addEventListener("beforeunload", stopCamera);
+
   window.addEventListener("resize", () => {
     centerActiveMode();
     updateSquareMasks();
   });
 
-  // Init
-  initWebGL();
+  // Instant Launch
+  initViewfinderShader();
   centerActiveMode();
-  startCamera();
-  rafId = requestAnimationFrame(renderFrame);
+  initCamera();
 })();
