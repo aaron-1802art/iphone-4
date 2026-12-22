@@ -14,7 +14,7 @@
 <body>
   <main class="viewport-bg">
     <section class="iphone4-stage" id="stage" aria-label="CAMERA 01">
-      <!-- Top Bar (preserved layout) -->
+      <!-- Top Bar -->
       <header class="top-bar">
         <div class="top-left-group">
           <button class="icon-btn flash-btn" id="flashBtn" aria-label="Flash mode" type="button">
@@ -63,30 +63,13 @@
         <div class="focus-reticle" id="focusReticle" aria-hidden="true"></div>
         <div class="zoom-badge" id="zoomBadge">1.0x</div>
 
-        <!-- Discreet Preset Selector Strip (inside bottom edge of viewfinder, hidden while recording) -->
-        <div class="preset-strip" id="presetStrip" role="tablist" aria-label="Camera presets"></div>
-
-        <!-- Collapsible 10-Control Optical Tuning Drawer -->
-        <div class="tuning-drawer" id="tuningDrawer" hidden>
-          <div class="tuning-header">
-            <span class="tuning-title" id="tuningTitle">BLUE HOUR</span>
-            <div class="tuning-header-actions">
-              <button class="tuning-chip" id="videoSourceToggle" type="button" title="Toggle processed or original video recording">REC: FX</button>
-              <button class="tuning-chip" id="resetPresetBtn" type="button">RESET</button>
-              <button class="tuning-chip tuning-close" id="closeTuningBtn" type="button" aria-label="Close controls">✕</button>
-            </div>
-          </div>
-          <div class="tuning-grid" id="tuningGrid"></div>
-        </div>
-
-        <!-- Unobtrusive Permission Notice (hidden on launch) -->
         <div class="camera-status hidden" id="cameraStatus" role="status">
           <span class="camera-status-msg" id="cameraStatusMsg"></span>
           <button class="camera-status-btn" id="cameraRetryBtn" type="button">Retry</button>
         </div>
       </div>
 
-      <!-- Bottom Bar (preserved layout) -->
+      <!-- Bottom Bar -->
       <footer class="bottom-bar">
         <div class="mode-selector" id="modeSelector" role="tablist" aria-label="Capture mode">
           <div class="mode-track" id="modeTrack">
@@ -107,26 +90,15 @@
             <span class="shutter-inner" id="shutterInner"></span>
           </button>
 
-          <!-- Discreet Tuning Drawer Toggle (preserves balanced bottom row) -->
-          <button class="tune-btn" id="tuneBtn" aria-label="Color and lens controls" type="button">
-            <svg class="tune-svg" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="9" cy="9" r="5" fill="none" stroke="currentColor" stroke-width="1.4" />
-              <circle cx="15" cy="9" r="5" fill="none" stroke="currentColor" stroke-width="1.4" />
-              <circle cx="12" cy="14.5" r="5" fill="none" stroke="currentColor" stroke-width="1.4" />
-            </svg>
-          </button>
+          <div class="right-spacer" aria-hidden="true"></div>
         </div>
       </footer>
     </section>
 
-    <!-- Classic Media Preview Modal with Processed / Original toggle -->
+    <!-- Minimal Media Preview Modal -->
     <div class="preview-modal" id="previewModal" hidden>
       <div class="preview-topbar">
         <a class="preview-action" id="downloadLink" download="camera01">Save</a>
-        <div class="preview-version-toggle" id="previewVersionToggle" hidden>
-          <button class="version-btn active" id="viewProcessedBtn" type="button">FX</button>
-          <button class="version-btn" id="viewOriginalBtn" type="button">ORIG</button>
-        </div>
         <button class="preview-action" id="closePreviewBtn" type="button">Done</button>
       </div>
       <div class="preview-body">

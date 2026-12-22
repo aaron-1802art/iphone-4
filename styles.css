@@ -3,7 +3,6 @@
   --viewfinder-navy: #060712;
   --cool-white: #eaf6ff;
   --cyan: #64d2ff;
-  --lavender: #b9a4ff;
   --pink-shutter: #ff2d55;
   --white-shutter: #f4faff;
 }
@@ -250,7 +249,7 @@ html, body {
 
 .zoom-badge {
   position: absolute;
-  top: 2.8cqw;
+  bottom: 3cqw;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(6, 8, 18, 0.62);
@@ -270,169 +269,9 @@ html, body {
   opacity: 1;
 }
 
-/* Discreet Preset Selector Strip */
-.preset-strip {
-  position: absolute;
-  bottom: 2.2cqw;
-  left: 2.5cqw;
-  right: 2.5cqw;
-  display: flex;
-  align-items: center;
-  gap: 1.4cqw;
-  overflow-x: auto;
-  scrollbar-width: none;
-  z-index: 4;
-  padding: 0.5cqw 0.4cqw;
-  transition: opacity 0.2s ease;
-}
-
-.preset-strip::-webkit-scrollbar {
-  display: none;
-}
-
-.preset-pill {
-  flex: 0 0 auto;
-  background: rgba(6, 8, 20, 0.52);
-  border: 0.22cqw solid rgba(234, 246, 255, 0.16);
-  color: rgba(234, 246, 255, 0.78);
-  font-family: inherit;
-  font-size: 2.45cqw;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  padding: 0.95cqw 2.2cqw;
-  border-radius: 3cqw;
-  cursor: pointer;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-.preset-pill.active {
-  color: var(--cyan);
-  border-color: rgba(100, 210, 255, 0.72);
-  background: rgba(12, 16, 36, 0.78);
-}
-
-/* Collapsible 10-Control Tuning Drawer */
-.tuning-drawer {
-  position: absolute;
-  left: 2cqw;
-  right: 2cqw;
-  bottom: 9.2cqw;
-  background: rgba(6, 8, 18, 0.88);
-  border: 0.25cqw solid rgba(100, 210, 255, 0.24);
-  border-radius: 1.8cqw;
-  padding: 2.4cqw 2.8cqw;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  z-index: 6;
-  max-height: 62%;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.tuning-drawer[hidden] {
-  display: none;
-}
-
-.tuning-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 2cqw;
-  padding-bottom: 1.4cqw;
-  border-bottom: 1px solid rgba(234, 246, 255, 0.12);
-}
-
-.tuning-title {
-  font-size: 2.7cqw;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: var(--cyan);
-}
-
-.tuning-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 1.4cqw;
-}
-
-.tuning-chip {
-  background: rgba(234, 246, 255, 0.08);
-  border: 0.2cqw solid rgba(234, 246, 255, 0.22);
-  color: var(--cool-white);
-  font-family: inherit;
-  font-size: 2.25cqw;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  padding: 0.7cqw 1.8cqw;
-  border-radius: 1cqw;
-  cursor: pointer;
-}
-
-.tuning-chip.is-orig {
-  color: #ffb86c;
-  border-color: rgba(255, 184, 108, 0.6);
-}
-
-.tuning-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.8cqw 3.2cqw;
-}
-
-.slider-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.7cqw;
-}
-
-.slider-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 2.2cqw;
-  letter-spacing: 0.05em;
-  color: rgba(234, 246, 255, 0.8);
-}
-
-.slider-val {
-  font-variant-numeric: tabular-nums;
-  color: var(--cyan);
-}
-
-.slider-input {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 0.55cqw;
-  background: rgba(234, 246, 255, 0.22);
-  border-radius: 1cqw;
-  outline: none;
-  cursor: pointer;
-}
-
-.slider-input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 3.1cqw;
-  height: 3.1cqw;
-  border-radius: 50%;
-  background: var(--cyan);
-  border: 0.3cqw solid #060712;
-}
-
-.slider-input::-moz-range-thumb {
-  width: 3.1cqw;
-  height: 3.1cqw;
-  border-radius: 50%;
-  background: var(--cyan);
-  border: 0.3cqw solid #060712;
-}
-
 .camera-status {
   position: absolute;
-  bottom: 11cqw;
+  bottom: 4cqw;
   left: 4cqw;
   right: 4cqw;
   display: flex;
@@ -446,7 +285,7 @@ html, body {
   padding: 2.2cqw 3cqw;
   border: 1px solid rgba(100, 210, 255, 0.28);
   border-radius: 1.2cqw;
-  z-index: 7;
+  z-index: 5;
 }
 
 .camera-status.hidden {
@@ -604,26 +443,9 @@ html, body {
   background: var(--pink-shutter);
 }
 
-.tune-btn {
+.right-spacer {
   width: 12cqw;
   height: 12cqw;
-  background: transparent;
-  border: none;
-  color: rgba(234, 246, 255, 0.78);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: opacity 0.2s ease, color 0.15s ease;
-}
-
-.tune-btn.active {
-  color: var(--cyan);
-}
-
-.tune-svg {
-  width: 7cqw;
-  height: 7cqw;
 }
 
 /* Recording state hides secondary controls */
@@ -631,9 +453,7 @@ html, body {
 .iphone4-stage.is-recording .mic-btn,
 .iphone4-stage.is-recording .switch-btn,
 .iphone4-stage.is-recording .mode-selector,
-.iphone4-stage.is-recording .thumb-btn,
-.iphone4-stage.is-recording .tune-btn,
-.iphone4-stage.is-recording .preset-strip {
+.iphone4-stage.is-recording .thumb-btn {
   opacity: 0;
   pointer-events: none;
 }
@@ -642,7 +462,7 @@ html, body {
   opacity: 1;
 }
 
-/* Media Preview Modal */
+/* Minimal Media Preview Modal */
 .preview-modal {
   position: fixed;
   inset: 0;
@@ -673,34 +493,6 @@ html, body {
   font-weight: 500;
   text-decoration: none;
   cursor: pointer;
-}
-
-.preview-version-toggle {
-  display: inline-flex;
-  border: 1px solid rgba(234, 246, 255, 0.22);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.preview-version-toggle[hidden] {
-  display: none;
-}
-
-.version-btn {
-  background: transparent;
-  border: none;
-  color: rgba(234, 246, 255, 0.72);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  padding: 4px 10px;
-  cursor: pointer;
-}
-
-.version-btn.active {
-  background: rgba(100, 210, 255, 0.18);
-  color: var(--cyan);
 }
 
 .preview-body {
