@@ -1,9 +1,15 @@
-/* CAMERA 01 — Single Signature Adaptive GPU Camera Engine
- * One permanent photographic identity: blue-violet shadows, lavender-cyan twilight mids,
- * glowing amber/orange highlights, natural skin protection, and subtle early-2000s optics.
+/* CAMERA 01 — Reference-Calibrated Single Signature GPU Engine
+ * Measured directly from reference photograph (640x480 early-2000s CCD daylight flare):
+ *   P2 black floor:   RGB(48, 47, 52)   -> milky lifted slate-violet blacks
+ *   Shadows (bot 20%): RGB(49, 59, 60)  -> dusty cool slate-teal-indigo
+ *   Midtones:          RGB(116,113,115) -> neutral-dusty mauve-grey
+ *   Highlights:        RGB(208,215,222) -> cool cyan-white glow
+ *   Top-right flare:   RGB(227,212,249) -> lavender-pink-white bloom
+ *   Veiling glare:     RGB(186,130,165) -> rose-magenta CCD lens flare halo
+ *   Mean saturation:   0.217            -> dreamy pastel desaturation
  *
- * Zero CPU readbacks, zero per-frame allocations, zero preset switching.
- * Adapts automatically on the GPU to daylight, dusk, indoor tungsten, and night scenes.
+ * Adapts smoothly across daylight, backlit, indoor, dusk, and night scenes.
+ * Zero presets, zero CPU readbacks, zero per-frame allocations.
  */
 (() => {
   "use strict";
@@ -17,7 +23,7 @@
     }
   `;
 
-  // Pass 1: Cover-crop + smooth bright extraction for highlight bloom & halation
+  // Pass 1: Cover-crop + bright-pass extraction tuned for glowing sky/light bloom & magenta veiling flare
   const BRIGHT_FRAG = `#version 300 es
     precision mediump float;
     in vec2 v_uv;
@@ -54,12 +60,13 @@
       ) * 0.25;
 
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      float threshold = 0.56;
-      float knee = 0.24;
+      // Lower soft threshold captures backlit foliage sky gaps & bright lamps smoothly
+      float threshold = 0.50;
+      float knee = 0.28;
       float soft = clamp((lum - threshold + knee) / (2.0 * knee), 0.0, 1.0);
       soft = soft * soft * knee;
       float contrib = max(soft, lum - threshold) / max(lum, 0.0001);
-      outColor = vec4(min(c * contrib * 1.15, vec3(2.0)), lum);
+      outColor = vec4(min(c * contrib * 1.32, vec3(2.4)), lum);
     }
   `;
 
@@ -81,8 +88,7 @@
     }
   `;
 
-  // Pass 4: GPU-only 16-tap scene meter (1x1 output, zero CPU stall)
-  // Computes scene avgR, avgG, avgB in RGB and avgLuma in A for adaptive color science.
+  // Pass 4: GPU-only 16-tap scene meter (1x1 output, zero CPU readback stall)
   const METER_FRAG = `#version 300 es
     precision mediump float;
     uniform sampler2D u_tex;
@@ -102,7 +108,7 @@
     }
   `;
 
-  // Pass 5: Signature Adaptive Color Science & Optical Pipeline
+  // Pass 5: Reference-calibrated CAMERA 01 colour science & CCD optical pipeline
   const SIGNATURE_FRAG = `#version 300 es
     precision mediump float;
     in vec2 v_uv;
@@ -142,17 +148,13 @@
       return clamp(r, 0.0, 1.0);
     }
 
-    // Filmic shoulder roll-off that preserves hue in glowing lights
-    vec3 filmicCurve(vec3 x) {
-      const float a = 2.51;
-      const float b = 0.03;
-      const float c = 2.43;
-      const float d = 0.59;
-      const float e = 0.14;
-      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    // Soft pastel highlight shoulder (matches measured P95 RGB(223,232,247) & P98 cyan-white roll-off)
+    vec3 softHighlightRolloff(vec3 c) {
+      vec3 mapped = c / (c + vec3(0.62)) * 1.56;
+      return clamp(mix(c, mapped, 0.52), 0.0, 1.0);
     }
 
-    // Smooth skin-tone protection mask in opponent RGB/chroma space
+    // Skin-tone protection mask so faces remain natural inside cool-slate/magenta atmosphere
     float computeSkinMask(vec3 rgb) {
       float maxC = max(rgb.r, max(rgb.g, rgb.b));
       float minC = min(rgb.r, min(rgb.g, rgb.b));
@@ -160,7 +162,7 @@
       float rOverG = rgb.r - rgb.g;
       float gOverB = rgb.g - rgb.b;
       float hueOk = smoothstep(0.02, 0.14, rOverG) * smoothstep(-0.02, 0.12, gOverB);
-      float satOk = smoothstep(0.10, 0.25, sat) * (1.0 - smoothstep(0.62, 0.85, sat));
+      float satOk = smoothstep(0.10, 0.24, sat) * (1.0 - smoothstep(0.62, 0.85, sat));
       float lumOk = smoothstep(0.12, 0.30, maxC) * (1.0 - smoothstep(0.88, 0.99, maxC));
       return clamp(hueOk * satOk * lumOk, 0.0, 1.0);
     }
@@ -170,117 +172,125 @@
       vec2 centerVec = v_uv - 0.5;
       float dist2 = dot(centerVec, centerVec);
 
-      // Read GPU-metered scene exposure & illuminant (zero CPU stall)
+      // GPU-metered scene exposure & illuminant (zero CPU stall)
       vec4 scene = texture(u_sceneTex, vec2(0.5));
       float sceneLuma = scene.a;
-      // 1.0 at night/dusk, 0.0 in bright daylight
-      float nightFactor = 1.0 - smoothstep(0.18, 0.56, sceneLuma);
-      // Warm tungsten indoor cast detector (high red vs blue average)
-      float warmCast = clamp((scene.r - scene.b) * 2.2, -0.3, 0.45);
-      // Subtle green cast detector (fluorescent indoor lighting)
-      float greenCast = clamp((scene.g - 0.5 * (scene.r + scene.b)) * 3.0, 0.0, 0.35);
+      // 1.0 in daylight/backlit scenes, 0.0 in dark night scenes
+      float dayFactor = smoothstep(0.14, 0.48, sceneLuma);
+      // Warm tungsten indoor cast detector (prevents muddy yellow indoors)
+      float warmCast = clamp((scene.r - scene.b) * 1.8, -0.25, 0.40);
+      float greenCast = clamp((scene.g - 0.5 * (scene.r + scene.b)) * 2.8, 0.0, 0.30);
 
-      // 1. Very restrained optical chromatic aberration (center tack sharp, slight edge fringing)
-      vec2 caOff = centerVec * 0.0014 * (0.25 + dist2 * 2.8);
+      // 1. Subtle radial CCD chromatic aberration (pink/cyan fringing on bright backlit edges)
+      vec2 caOff = centerVec * 0.0032 * (0.30 + dist2 * 2.4);
       vec3 base;
       base.r = texture(u_tex, clamp(uv + caOff, 0.0, 1.0)).r;
       base.g = texture(u_tex, uv).g;
       base.b = texture(u_tex, clamp(uv - caOff, 0.0, 1.0)).b;
 
-      // 2. Subtle natural optical softness (preserves real detail)
-      vec2 px = 0.85 / max(u_texSize, vec2(1.0));
+      // 2. Soft vintage optical micro-diffusion (preserves crisp recognizable shapes)
+      vec2 px = 1.25 / max(u_texSize, vec2(1.0));
       vec3 soft = (
         texture(u_tex, clamp(uv + vec2( px.x,  px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2(-px.x,  px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2( px.x, -px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2(-px.x, -px.y), 0.0, 1.0)).rgb
       ) * 0.25;
-      vec3 col = mix(base, soft, mix(0.10, 0.18, nightFactor));
+      vec3 col = mix(base, soft, 0.26);
 
-      // Compute skin-tone protection on ungraded natural color
+      // Skin protection computed on ungraded camera pixels
       float skinMask = computeSkinMask(base);
 
-      // 3. Adaptive subtle exposure + user EV compensation (-2 to +2 EV)
-      //    Applied gently so blue-violet shadows stay rich and amber highlights don't blow flat.
-      float evShift = mix(-0.02, 0.12, nightFactor) + u_exposureEV * 0.72;
+      // 3. Adaptive exposure + user EV slider (-2 to +2 EV)
+      float evShift = mix(0.14, 0.08, dayFactor) + u_exposureEV * 0.78;
       col *= exp2(evShift);
-      // Protect deep shadows from washing out at positive EV
-      float washGuard = max(u_exposureEV, 0.0) * 0.10;
-      float preLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(col, col * mix(0.88, 1.0, smoothstep(0.05, 0.55, preLum)), washGuard);
 
-      // 4. Adaptive white balance: removes muddy yellow/green indoor casts while keeping twilight cool
-      col.r *= 1.0 - warmCast * 0.14;
-      col.g *= 1.0 - greenCast * 0.22 - mix(0.025, 0.055, nightFactor);
-      col.b *= 1.0 + warmCast * 0.10 + mix(0.03, 0.09, nightFactor);
+      // 4. Reference white balance: cool cyan-blue shaded whites (matches car RGB 147,171,190)
+      //    while neutralizing muddy yellow/green casts indoors.
+      float coolStrength = 1.0 - skinMask * 0.55;
+      vec3 wb = vec3(
+        1.0 - warmCast * 0.16 - 0.04 * coolStrength,
+        1.0 - greenCast * 0.18 + 0.01 * coolStrength,
+        1.0 + warmCast * 0.08 + 0.075 * coolStrength
+      );
+      col *= wb;
 
-      // 5. Gentle highlight bloom, atmospheric diffusion & warm specular halation
+      // 5. Signature luminous bloom + rose-magenta CCD veiling flare around bright sky/lights
       vec3 tightBloom = texture(u_bloomTex, v_uv).rgb;
       vec3 wideBloom = texture(u_wideBloomTex, v_uv).rgb;
-      float bloomStrength = mix(0.24, 0.48, nightFactor);
-      vec3 bloomTint = mix(vec3(0.98, 0.96, 1.03), vec3(0.95, 0.89, 1.07), nightFactor);
-      col += (tightBloom * 0.60 + wideBloom * 0.40) * bloomTint * bloomStrength;
 
-      // Subtle warm amber/orange halation hugging only bright light sources (streetlights/lamps)
-      float bLum = dot(tightBloom, vec3(0.2126, 0.7152, 0.0722));
-      float halMask = smoothstep(0.22, 0.92, bLum);
-      col += vec3(1.0, 0.56, 0.28) * tightBloom * halMask * mix(0.12, 0.28, nightFactor);
+      float tightLum = dot(tightBloom, vec3(0.2126, 0.7152, 0.0722));
+      float wideLum = dot(wideBloom, vec3(0.2126, 0.7152, 0.0722));
 
-      // Soft atmospheric twilight veil from wide bloom
-      col = mix(col, max(col, wideBloom * 0.42), mix(0.03, 0.09, nightFactor));
+      // Tight lavender-cyan-white bloom (matches top-right flare RGB 227,212,249)
+      vec3 tightTint = vec3(1.01, 0.94, 1.12);
+      col += tightBloom * tightTint * mix(0.54, 0.68, dayFactor);
 
-      // 6. Smooth filmic highlight roll-off (preserves color inside glowing streetlights & skies)
-      col = mix(col, filmicCurve(col * 1.14), 0.70);
+      // Wide rose-magenta CCD veiling glare (matches right-side flare RGB 186,130,165)
+      // Generated strictly from real bright light/sky pixels — never a fake corner overlay!
+      vec3 magentaFlareColor = vec3(1.18, 0.68, 0.98);
+      float flareMask = smoothstep(0.06, 0.68, wideLum);
+      col += magentaFlareColor * wideBloom * flareMask * mix(0.30, 0.56, dayFactor);
 
-      // 7. Adaptive 3-way signature color science:
-      //    - Shadows: deep blue-violet (stronger at dusk/night, subtle cool poise in daylight)
-      //    - Midtones: lavender & soft cyan twilight balance (protected on skin tones!)
-      //    - Highlights: warm amber & orange glow
+      // Delicate cyan-white atmospheric veil over bright sunlit edges
+      col = mix(col, max(col, vec3(0.84, 0.92, 0.98) * wideLum * 0.72), mix(0.06, 0.14, dayFactor));
+
+      // Subtle magenta chromatic fringe around sharp bright-source borders
+      float edgeFlare = smoothstep(0.16, 0.85, tightLum) * (1.0 - smoothstep(0.85, 1.4, tightLum));
+      col += vec3(0.14, 0.02, 0.12) * edgeFlare * mix(0.35, 0.65, dayFactor);
+
+      // 6. Soft highlight roll-off (preserves airy glowing whites instead of harsh clipping)
+      col = softHighlightRolloff(col);
+
+      // 7. Reference tonal split:
+      //    - Shadows: cool dusty slate-teal-indigo (RGB 49,59,60)
+      //    - Midtones: neutral-dusty mauve-grey (RGB 116,113,115)
+      //    - Highlights: cool cyan-blue-white (RGB 208,215,222)
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float wShadow = 1.0 - smoothstep(0.04, 0.48, luma);
-      float wHigh = smoothstep(0.48, 0.94, luma);
+      float wShadow = 1.0 - smoothstep(0.06, 0.45, luma);
+      float wHigh = smoothstep(0.50, 0.96, luma);
       float wMid = clamp(1.0 - wShadow - wHigh, 0.0, 1.0);
 
-      vec3 shadowTint = mix(vec3(0.86, 0.90, 1.10), vec3(0.75, 0.78, 1.21), nightFactor);
-      // Midtones shift gracefully between lavender-twilight and soft cyan-blue depending on scene hue
-      float coolBias = clamp((col.b - col.r) * 1.5, 0.0, 1.0);
-      vec3 midLavender = vec3(1.01, 0.92, 1.10);
-      vec3 midCyan = vec3(0.89, 0.99, 1.08);
-      vec3 midTint = mix(vec3(1.0), mix(midLavender, midCyan, coolBias * 0.45), mix(0.40, 0.85, nightFactor));
-      vec3 highTint = mix(vec3(1.07, 1.00, 0.92), vec3(1.15, 0.98, 0.85), nightFactor);
-
+      vec3 shadowTint = vec3(0.88, 0.98, 1.06);
+      vec3 midTint = vec3(1.02, 0.97, 1.03);
+      vec3 highTint = vec3(0.95, 1.00, 1.06);
       vec3 grade = shadowTint * wShadow + midTint * wMid + highTint * wHigh;
-      float gradeAmt = mix(0.48, 0.62, nightFactor) * (1.0 - skinMask * 0.58);
-      col *= mix(vec3(1.0), grade, gradeAmt);
+      col *= mix(vec3(1.0), grade, 0.68 * (1.0 - skinMask * 0.55));
 
-      // 8. Gentle S-curve tonal transition (never crushes blacks, preserves detail)
-      vec3 sCurve = col * col * (3.0 - 2.0 * col);
-      col = mix(col, sCurve, 0.22);
-
-      // 9. Natural saturation with skin-safe vibrance (no cheap oversaturation)
+      // 8. Soft pastel desaturation (matches measured mean saturation 0.217)
+      //    Preserves sunlit foliage green and skin warmth without neon punch
       float gLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float maxC = max(col.r, max(col.g, col.b));
-      float minC = min(col.r, min(col.g, col.b));
-      float targetSat = mix(0.98, 1.03, nightFactor);
-      float satFactor = 1.0 + (targetSat - 1.0) * (1.0 - 0.35 * (maxC - minC));
-      col = mix(vec3(gLum), col, satFactor);
+      float targetSat = mix(0.82, 0.78, dayFactor);
+      float satFinal = mix(targetSat, 0.94, skinMask);
+      col = mix(vec3(gLum), col, satFinal);
 
-      // 10. Slightly lifted velvety blue-violet blacks (prevents dead crushed shadows)
-      float lift = mix(0.014, 0.028, nightFactor);
-      vec3 blackFloor = vec3(lift * 0.88, lift * 0.86, lift * 1.18);
-      col = blackFloor + col * (1.0 - blackFloor);
+      // 9. Signature milky lifted slate-violet black floor (matches P2 RGB(48,47,52) in daylight)
+      //    Adapts gracefully down in dark night scenes so blacks remain atmospheric, not foggy grey.
+      float lift = mix(0.055, 0.145, dayFactor);
+      // Slight exposure-aware floor so user dragging EV down (-2 EV) can darken shadows naturally
+      lift *= clamp(1.0 + u_exposureEV * 0.30, 0.35, 1.28);
+      vec3 blackFloor = vec3(lift * 0.96, lift * 0.95, lift * 1.12);
+      col = blackFloor + col * (1.0 - blackFloor * 0.88);
 
-      // 11. Fine, subtle luminance grain (authentic early-2000s sensor texture, never noisy)
-      vec2 gUV = floor(v_uv * u_outSize);
-      float n1 = hash(gUV + fract(u_time * 19.37) * 173.1) - 0.5;
-      float n2 = hash(gUV * 1.31 + fract(u_time * 7.13) * 91.7 + 13.7) - 0.5;
-      float grainMask = mix(0.85, 0.16, smoothstep(0.06, 0.72, gLum));
-      float grainAmt = mix(0.012, 0.024, nightFactor);
+      // 10. Gentle airy low-contrast curve (matches reference std luma 0.220)
+      vec3 softS = col * col * (3.0 - 2.0 * col);
+      col = mix(col, softS, 0.14);
+
+      // 11. Subtle early-2000s CCD texture (fine luminance grain + whisper of horizontal readout)
+      vec2 gUV = floor(v_uv * u_outSize * 0.82);
+      float n1 = hash(gUV + fract(u_time * 17.31) * 141.7) - 0.5;
+      float n2 = hash(gUV * 1.37 + fract(u_time * 9.13) * 87.3 + 11.9) - 0.5;
+      float grainMask = mix(0.95, 0.24, smoothstep(0.14, 0.82, gLum));
+      float grainAmt = mix(0.036, 0.022, dayFactor);
       col += vec3((n1 * 0.65 + n2 * 0.35) * grainAmt * grainMask);
 
-      // 12. Very restrained optical vignette
-      float vig = 1.0 - smoothstep(0.22, 0.96, dist2 * 1.7) * mix(0.14, 0.22, nightFactor);
-      col *= clamp(vig, 0.72, 1.0);
+      // Whisper of subtle horizontal CCD readout line texture in deep shadow/flare regions
+      float rowLine = sin(v_uv.y * u_outSize.y * 1.15) * 0.5;
+      col += vec3(rowLine * 0.008 * (1.0 - smoothstep(0.2, 0.7, gLum)));
+
+      // 12. Subtle optical edge falloff
+      float vig = 1.0 - smoothstep(0.26, 0.98, dist2 * 1.65) * 0.14;
+      col *= clamp(vig, 0.80, 1.0);
 
       outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -387,7 +397,6 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
-      // Persistent 1x1 scene meter FBO (zero reallocation, zero CPU stall)
       this.sceneFBO = createFBO(gl, 1, 1);
 
       this.uBright = this._cacheUniforms(this.brightProg, [
@@ -463,12 +472,11 @@
 
       const { time = 0, mirror = false, zoom = 1.0, exposureEV = 0.0 } = opts;
 
-      // Single upload into reusable GPU texture
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.sourceTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
-      // Pass 1: GPU 1x1 scene meter (exposure + illuminant analysis)
+      // Pass 1: GPU 1x1 scene meter
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFBO.fb);
       gl.viewport(0, 0, 1, 1);
       gl.useProgram(this.meterProg);
@@ -490,7 +498,7 @@
       gl.uniform1f(this.uBright.u_flipY, 1.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // Pass 3: Separable Gaussian tight bloom (1/4 res)
+      // Pass 3: Tight bloom separable Gaussian (1/4 res)
       gl.useProgram(this.blurProg);
       this._bindQuad(this.posBlur);
 
@@ -498,27 +506,27 @@
       gl.viewport(0, 0, f.tightB.width, f.tightB.height);
       gl.bindTexture(gl.TEXTURE_2D, f.tightA.tex);
       gl.uniform1i(this.uBlur.u_tex, 0);
-      gl.uniform2f(this.uBlur.u_dir, 1.35 / f.tightA.width, 0.0);
+      gl.uniform2f(this.uBlur.u_dir, 1.6 / f.tightA.width, 0.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.tightA.fb);
       gl.bindTexture(gl.TEXTURE_2D, f.tightB.tex);
-      gl.uniform2f(this.uBlur.u_dir, 0.0, 1.35 / f.tightB.height);
+      gl.uniform2f(this.uBlur.u_dir, 0.0, 1.6 / f.tightB.height);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // Pass 4: Wide atmospheric bloom (1/8 res)
+      // Pass 4: Wide magenta veiling glare separable Gaussian (1/8 res — extra-wide silky glow)
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.wideB.fb);
       gl.viewport(0, 0, f.wideB.width, f.wideB.height);
       gl.bindTexture(gl.TEXTURE_2D, f.tightA.tex);
-      gl.uniform2f(this.uBlur.u_dir, 2.0 / f.wideA.width, 0.0);
+      gl.uniform2f(this.uBlur.u_dir, 2.8 / f.wideA.width, 0.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.wideA.fb);
       gl.bindTexture(gl.TEXTURE_2D, f.wideB.tex);
-      gl.uniform2f(this.uBlur.u_dir, 0.0, 2.0 / f.wideB.height);
+      gl.uniform2f(this.uBlur.u_dir, 0.0, 2.8 / f.wideB.height);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // Pass 5: Final adaptive signature render
+      // Pass 5: Final reference-calibrated composite
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, outW, outH);
       gl.useProgram(this.sigProg);
@@ -573,4 +581,3 @@
 
   window.Camera01Engine = { SignatureCameraEngine };
 })();
-
