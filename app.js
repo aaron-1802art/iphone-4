@@ -79,7 +79,7 @@
   let flashIdx = 0;
   let micEnabled = false;
   let currentMode = "video";
-  let currentFormat = "standard"; // "standard" (4:3 / full), "square" (1:1), "cinema" (2.39:1)
+  let currentFormat = "square"; // "square" (1:1) | "cinema" (2.39:1)
   let latestMedia = null;
   let focusDimTimeout = null;
   let focusHideTimeout = null;
@@ -128,10 +128,7 @@
 
   // Exact aspect ratio for each format (width / height)
   function getFormatTargetAspect() {
-    if (currentFormat === "square") return 1.0;
-    if (currentFormat === "cinema") return 2.39;
-    const rect = viewfinder.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 0.92;
+    return currentFormat === "cinema" ? 2.39 : 1.0;
   }
 
   // Compute exact cropped (outW, outH) inside (srcW, srcH) matching the chosen format
@@ -155,12 +152,6 @@
   function updateFormatFrameLayout() {
     const vfRect = viewfinder.getBoundingClientRect();
     if (vfRect.width <= 0 || vfRect.height <= 0) return;
-
-    if (currentFormat === "standard") {
-      formatFrame.style.width = "100%";
-      formatFrame.style.height = "100%";
-      return;
-    }
 
     const targetAspect = getFormatTargetAspect();
     const vfAspect = vfRect.width / vfRect.height;
@@ -475,18 +466,6 @@
     haptic(6);
     currentFormat = format;
     formatButtons.forEach((b) => b.classList.toggle("active", b.dataset.format === format));
-    // Keep bottom SQUARE mode in sync with 1:1 format
-    if (format === "square" && currentMode !== "square" && currentMode !== "video") {
-      currentMode = "square";
-      modeItems.forEach((b) => b.classList.toggle("active", b.dataset.mode === currentMode));
-      centerActiveMode();
-      shutterBtn.classList.toggle("photo-mode", true);
-    } else if (format !== "square" && currentMode === "square") {
-      currentMode = "photo";
-      modeItems.forEach((b) => b.classList.toggle("active", b.dataset.mode === currentMode));
-      centerActiveMode();
-      shutterBtn.classList.toggle("photo-mode", true);
-    }
     updateFormatFrameLayout();
   }
 
@@ -499,13 +478,6 @@
     shutterBtn.classList.toggle("photo-mode", mode !== "video");
     timerWrap.classList.toggle("hidden-mode", mode !== "video");
     micBtn.classList.toggle("hidden-mode", mode !== "video");
-    if (mode === "square") {
-      currentFormat = "square";
-      formatButtons.forEach((b) => b.classList.toggle("active", b.dataset.format === "square"));
-    } else if (mode === "photo" && currentFormat === "square") {
-      currentFormat = "standard";
-      formatButtons.forEach((b) => b.classList.toggle("active", b.dataset.format === "standard"));
-    }
     updateFormatFrameLayout();
   }
 
@@ -753,9 +725,7 @@
   }
 
   function formatTag() {
-    if (currentFormat === "cinema") return "cine";
-    if (currentFormat === "square") return "1x1";
-    return "4x3";
+    return currentFormat === "cinema" ? "cine" : "1x1";
   }
 
   async function saveMedia(media, autoOnlyDesktop) {
@@ -952,7 +922,7 @@
     const dx = t.clientX - dragStartX;
     if (dragAxisLocked === "h" && Math.abs(dx) >= 48) {
       dragAxisLocked = null;
-      const order = ["video", "photo", "square"];
+      const order = ["video", "photo"];
       const idx = order.indexOf(currentMode);
       const nextIdx = dx < 0 ? idx + 1 : idx - 1;
       if (order[nextIdx]) setMode(order[nextIdx]);

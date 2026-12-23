@@ -118,30 +118,28 @@
 
     void main() {
       float evMult = exp2(u_exposureEV * 0.80);
-      float peak = 0.0;
       float energy = 0.0;
       vec3 tintAcc = vec3(0.0);
       float tintW = 0.0001;
 
-      const int SAMPLES = 40;
+      const int SAMPLES = 36;
       for (int i = 0; i < SAMPLES; i++) {
         float y = (float(i) + 0.5) / float(SAMPLES);
         vec2 uv = mapUV(vec2(v_uv.x, y));
         vec3 s = texture(u_tex, uv).rgb * evMult;
         float lum = dot(s, vec3(0.2126, 0.7152, 0.0722));
-        // Only genuinely hot specular cores trigger vertical CCD overflow smear
-        float hot = smoothstep(0.84, 1.05, lum);
-        float superHot = smoothstep(0.92, 1.15, lum);
-        float contrib = hot * 0.55 + superHot * 1.15;
+        // STRICT threshold: only genuinely clipped specular bulbs (streetlamps/headlights),
+        // never screen text, UI icons, or bright room edges.
+        float clipped = smoothstep(0.95, 1.08, lum);
+        float contrib = clipped * clipped;
         energy += contrib;
-        peak = max(peak, superHot);
         tintAcc += s * contrib;
         tintW += contrib;
       }
 
       energy /= float(SAMPLES);
-      // Combine sharp point-light peak with accumulated bright-source column energy
-      float smearIntensity = clamp(peak * 0.52 + energy * 4.8, 0.0, 1.5);
+      // Smooth non-linear curve suppresses scattered tiny bright pixels & keeps only real lamp columns
+      float smearIntensity = clamp(pow(energy * 3.6, 1.45), 0.0, 0.85);
       vec3 avgTint = tintAcc / tintW;
       outColor = vec4(avgTint, smearIntensity);
     }
@@ -262,30 +260,28 @@
       // 6. Signature filmic roll-off -> deep dark contrast + creamy warm-white peaks
       col = mix(col, filmicCurve(col * 1.16), 0.74);
 
-      // 7. Signature razor-thin full-height VERTICAL CCD smear beams
+      // 7. Delicate, natural vertical CCD smear (ONLY on genuinely clipped night lamps/headlights)
       vec2 sx = vec2(1.0 / max(u_outSize.x * 0.5, 1.0), 0.0);
       vec4 smC = texture(u_smearTex, vec2(v_uv.x, 0.5));
       vec4 smL = texture(u_smearTex, vec2(clamp(v_uv.x - sx.x, 0.0, 1.0), 0.5));
       vec4 smR = texture(u_smearTex, vec2(clamp(v_uv.x + sx.x, 0.0, 1.0), 0.5));
-      vec4 smL2 = texture(u_smearTex, vec2(clamp(v_uv.x - sx.x * 2.2, 0.0, 1.0), 0.5));
-      vec4 smR2 = texture(u_smearTex, vec2(clamp(v_uv.x + sx.x * 2.2, 0.0, 1.0), 0.5));
+      vec4 smL2 = texture(u_smearTex, vec2(clamp(v_uv.x - sx.x * 2.0, 0.0, 1.0), 0.5));
+      vec4 smR2 = texture(u_smearTex, vec2(clamp(v_uv.x + sx.x * 2.0, 0.0, 1.0), 0.5));
 
       float coreSmear = smC.a;
-      float haloSmear = (smL.a + smR.a) * 0.34 + (smL2.a + smR2.a) * 0.14;
+      float haloSmear = (smL.a + smR.a) * 0.28 + (smL2.a + smR2.a) * 0.12;
+      float streakAmt = coreSmear * 0.55 + haloSmear * 0.45;
 
-      // Subtle vertical CCD interlace/LED scanline shimmer along intense columns (like 00:13.5–00:14)
-      float scanMod = 0.84 + 0.16 * sin(v_uv.y * u_outSize.y * 0.85 + u_time * 24.0);
-      float streakAmt = (coreSmear * 0.68 * scanMod + haloSmear * 0.32);
+      // Subtle, smooth continuous translucent glow (no artificial dashes or barcode stripes!)
+      float hotBeam = smoothstep(0.35, 0.85, coreSmear);
+      vec3 beamAmber = vec3(1.00, 0.93, 0.80);
+      vec3 beamMagenta = vec3(1.04, 0.72, 0.96);
+      vec3 beamColor = mix(beamAmber, beamMagenta, hotBeam * 0.55);
 
-      // Medium beams glow pale warm-cream; strongest beams shift translucent magenta-violet-pink-white!
-      float hotBeam = smoothstep(0.42, 0.95, coreSmear);
-      vec3 beamAmber = vec3(1.00, 0.92, 0.78);
-      vec3 beamMagenta = vec3(1.08, 0.62, 0.98);
-      vec3 beamColor = mix(beamAmber, beamMagenta, hotBeam * 0.78);
-
-      // Add vertical beam softly so it's unmistakable over dark sky and subtle over bright lights
-      float smearVis = mix(0.28, 0.78, nightFactor);
-      col += beamColor * streakAmt * smearVis * (1.0 - smoothstep(0.85, 1.15, dot(col, vec3(0.333))) * 0.55);
+      // Gentle visibility: absent in bright rooms/screens, delicate whisper in dark night scenes
+      float darkOnly = smoothstep(0.45, 0.92, nightFactor);
+      float smearVis = darkOnly * 0.30;
+      col += beamColor * streakAmt * smearVis * (1.0 - smoothstep(0.75, 1.05, dot(col, vec3(0.333))) * 0.65);
 
       // 8. Rich espresso-umber-charcoal shadows + golden-amber mids + cream highlights
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
