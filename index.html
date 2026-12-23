@@ -122,8 +122,8 @@
 
         <div class="mode-selector" id="modeSelector" role="tablist" aria-label="Capture mode">
           <div class="mode-track" id="modeTrack">
-            <button class="mode-item active" data-mode="video" type="button">VIDEO</button>
-            <button class="mode-item" data-mode="photo" type="button">PHOTO</button>
+            <button class="mode-item" data-mode="video" type="button">VIDEO</button>
+            <button class="mode-item active" data-mode="photo" type="button">PHOTO</button>
           </div>
           <span class="mode-dot" aria-hidden="true"></span>
         </div>
@@ -133,7 +133,7 @@
             <img id="thumbImg" alt="" />
           </button>
 
-          <button class="shutter-btn" id="shutterBtn" aria-label="Shutter" type="button">
+          <button class="shutter-btn photo-mode" id="shutterBtn" aria-label="Shutter" type="button">
             <span class="shutter-ring"></span>
             <span class="shutter-inner" id="shutterInner"></span>
           </button>
@@ -143,30 +143,56 @@
       </footer>
     </section>
 
-    <!-- Centered In-App Gallery Modal -->
-    <div class="preview-modal" id="previewModal" hidden>
-      <div class="gallery-card" id="galleryCard" role="dialog" aria-modal="true" aria-label="Saved media gallery">
-        <div class="gallery-header">
-          <div class="gallery-meta">
-            <span class="preview-counter" id="previewCounter">1 / 1</span>
-            <span class="gallery-tag" id="galleryTag">SQUARE</span>
+    <!-- Editorial Fullscreen Photo Archive View -->
+    <div class="preview-modal" id="previewModal" hidden role="dialog" aria-modal="true" aria-label="Photo Archive">
+      <header class="archive-topbar">
+        <button class="archive-back" id="closePreviewBtn" type="button">
+          <span class="archive-back-circle" aria-hidden="true">←</span>
+          <span class="archive-back-label">BACK TO CAMERA</span>
+        </button>
+
+        <div class="archive-brand">
+          <img class="archive-logo" src="icons/favicon.png" alt="" />
+          <div class="archive-brand-text">
+            <span class="archive-brand-name">CAMERA 01</span>
+            <span class="archive-brand-sub">ARCHIVE</span>
           </div>
-          <button class="gallery-close" id="closePreviewBtn" type="button" aria-label="Close gallery">✕</button>
         </div>
 
-        <div class="preview-body" id="galleryStage">
-          <button class="gallery-nav gallery-prev" id="galleryPrevBtn" type="button" aria-label="Previous item">‹</button>
-          <img id="previewImg" alt="Captured photo" hidden />
-          <video id="previewVideo" controls playsinline hidden></video>
-          <button class="gallery-nav gallery-next" id="galleryNextBtn" type="button" aria-label="Next item">›</button>
+        <div class="archive-actions">
+          <a class="archive-action-btn" id="downloadLink" download="camera01">SAVE</a>
+          <button class="archive-action-btn archive-delete-btn" id="deleteMediaBtn" type="button">DELETE</button>
+        </div>
+      </header>
+
+      <div class="archive-layout">
+        <!-- Category Sidebar (horizontal compact strip on mobile) -->
+        <nav class="archive-cats" id="archiveCats" aria-label="Media categories"></nav>
+
+        <!-- Centered Hero Stage with L-Corner Brackets -->
+        <div class="archive-center">
+          <div class="archive-frame" id="galleryStage">
+            <span class="frame-corner fc-tl" aria-hidden="true"></span>
+            <span class="frame-corner fc-tr" aria-hidden="true"></span>
+            <span class="frame-corner fc-bl" aria-hidden="true"></span>
+            <span class="frame-corner fc-br" aria-hidden="true"></span>
+
+            <button class="archive-nav archive-prev" id="galleryPrevBtn" type="button" aria-label="Previous item">‹</button>
+            <img id="previewImg" alt="Captured photo" hidden />
+            <video id="previewVideo" controls playsinline hidden></video>
+            <div class="archive-empty" id="archiveEmpty" hidden>No captures in this category</div>
+            <button class="archive-nav archive-next" id="galleryNextBtn" type="button" aria-label="Next item">›</button>
+          </div>
+
+          <div class="archive-index" id="previewCounter" aria-live="polite">
+            <span id="counterCurrent">01</span>
+            <span class="counter-dash" aria-hidden="true"></span>
+            <span id="counterTotal">01</span>
+          </div>
         </div>
 
-        <div class="gallery-thumbs" id="galleryThumbs" hidden></div>
-
-        <div class="gallery-footer">
-          <button class="gallery-btn gallery-btn-delete" id="deleteMediaBtn" type="button">Delete</button>
-          <a class="gallery-btn gallery-btn-save" id="downloadLink" download="camera01">Save</a>
-        </div>
+        <!-- Vertical Thumbnail Filmstrip (horizontal bottom strip on mobile) -->
+        <aside class="archive-rail" id="galleryThumbs" aria-label="Saved media strip"></aside>
       </div>
     </div>
 

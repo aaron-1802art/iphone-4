@@ -45,8 +45,10 @@
   const previewModal = document.getElementById("previewModal");
   const previewImg = document.getElementById("previewImg");
   const previewVideo = document.getElementById("previewVideo");
-  const previewCounter = document.getElementById("previewCounter");
-  const galleryTag = document.getElementById("galleryTag");
+  const archiveCats = document.getElementById("archiveCats");
+  const archiveEmpty = document.getElementById("archiveEmpty");
+  const counterCurrent = document.getElementById("counterCurrent");
+  const counterTotal = document.getElementById("counterTotal");
   const galleryStage = document.getElementById("galleryStage");
   const galleryThumbs = document.getElementById("galleryThumbs");
   const deleteMediaBtn = document.getElementById("deleteMediaBtn");
@@ -92,9 +94,10 @@
   const flashModes = ["auto", "on", "off"];
   let flashIdx = 0;
   let micEnabled = false;
-  let currentMode = "video";
+  let currentMode = "photo";
   let currentFormat = "square"; // "square" (1:1) | "cinema" (2.39:1)
   let galleryItems = []; // newest first: [{ id, type, blob, url, thumbUrl, ext, mime, formatTag, createdAt }]
+  let activeCategory = "all";
   let galleryIndex = 0;
   let toastTimeout = null;
   let stabX = 0;
@@ -928,15 +931,43 @@
     showToast(isIOS ? "Saved in app • Tap thumbnail to Save to Photos" : "Saved in app & downloaded");
   }
 
-  function renderGalleryThumbs() {
-    if (galleryItems.length <= 1) {
-      galleryThumbs.hidden = true;
-      galleryThumbs.innerHTML = "";
-      return;
-    }
-    galleryThumbs.hidden = false;
+  const ARCHIVE_CATEGORIES = [
+    { id: "all", label: "All", match: () => true },
+    { id: "photos", label: "Photos", match: (it) => it.type === "photo" },
+    { id: "videos", label: "Videos", match: (it) => it.type === "video" },
+    { id: "square", label: "Square", match: (it) => it.formatTag !== "cine" },
+    { id: "cine", label: "Cine", match: (it) => it.formatTag === "cine" }
+  ];
+
+  function getFilteredItems() {
+    const cat = ARCHIVE_CATEGORIES.find((c) => c.id === activeCategory) || ARCHIVE_CATEGORIES[0];
+    return galleryItems.filter(cat.match);
+  }
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function renderArchiveCategories() {
+    archiveCats.innerHTML = "";
+    ARCHIVE_CATEGORIES.forEach((cat) => {
+      const count = galleryItems.filter(cat.match).length;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "archive-cat-btn" + (cat.id === activeCategory ? " active" : "");
+      btn.innerHTML = `<span>${cat.label}</span><span class="archive-cat-count">${count}</span>`;
+      btn.addEventListener("click", () => {
+        activeCategory = cat.id;
+        galleryIndex = 0;
+        renderGalleryModalItem();
+      });
+      archiveCats.appendChild(btn);
+    });
+  }
+
+  function renderGalleryThumbs(items) {
     galleryThumbs.innerHTML = "";
-    galleryItems.forEach((it, idx) => {
+    items.forEach((it, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "gallery-thumb-item" + (idx === galleryIndex ? " active" : "");
@@ -950,6 +981,9 @@
         renderGalleryModalItem();
       });
       galleryThumbs.appendChild(btn);
+      if (idx === galleryIndex) {
+        requestAnimationFrame(() => btn.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }));
+      }
     });
   }
 
@@ -960,14 +994,37 @@
       updateThumbnailFromGallery();
       return;
     }
-    galleryIndex = Math.max(0, Math.min(galleryIndex, galleryItems.length - 1));
-    const item = galleryItems[galleryIndex];
+
+    renderArchiveCategories();
+    const items = getFilteredItems();
+
+    if (items.length === 0) {
+      previewVideo.pause();
+      previewImg.hidden = true;
+      previewVideo.hidden = true;
+      archiveEmpty.hidden = false;
+      galleryPrevBtn.hidden = true;
+      galleryNextBtn.hidden = true;
+      deleteMediaBtn.style.visibility = "hidden";
+      downloadLink.style.visibility = "hidden";
+      counterCurrent.textContent = "00";
+      counterTotal.textContent = "00";
+      galleryThumbs.innerHTML = "";
+      return;
+    }
+
+    archiveEmpty.hidden = true;
+    deleteMediaBtn.style.visibility = "visible";
+    downloadLink.style.visibility = "visible";
+
+    galleryIndex = Math.max(0, Math.min(galleryIndex, items.length - 1));
+    const item = items[galleryIndex];
     const isPhoto = item.type === "photo";
-    previewCounter.textContent = `${galleryIndex + 1} / ${galleryItems.length}`;
-    const fmtLabel = item.formatTag === "cine" ? "CINE" : "SQUARE";
-    galleryTag.textContent = isPhoto ? fmtLabel : `${fmtLabel} • VIDEO`;
-    galleryPrevBtn.hidden = galleryItems.length <= 1 || galleryIndex === 0;
-    galleryNextBtn.hidden = galleryItems.length <= 1 || galleryIndex === galleryItems.length - 1;
+
+    counterCurrent.textContent = pad2(galleryIndex + 1);
+    counterTotal.textContent = pad2(items.length);
+    galleryPrevBtn.hidden = items.length <= 1 || galleryIndex === 0;
+    galleryNextBtn.hidden = items.length <= 1 || galleryIndex === items.length - 1;
 
     previewImg.hidden = !isPhoto;
     previewVideo.hidden = isPhoto;
@@ -980,17 +1037,19 @@
     }
     downloadLink.href = item.url;
     downloadLink.download = `camera01_${item.formatTag || formatTag()}_${item.createdAt || Date.now()}.${item.ext}`;
-    renderGalleryThumbs();
+    renderGalleryThumbs(items);
   }
 
   async function deleteCurrentGalleryItem() {
-    if (galleryItems.length === 0) return;
-    const item = galleryItems[galleryIndex];
+    const items = getFilteredItems();
+    if (items.length === 0) return;
+    const item = items[galleryIndex];
     const ok = window.confirm(`Delete this ${item.type}? This cannot be undone.`);
     if (!ok) return;
 
     haptic(10);
-    galleryItems.splice(galleryIndex, 1);
+    const globalIdx = galleryItems.findIndex((g) => g.id === item.id);
+    if (globalIdx >= 0) galleryItems.splice(globalIdx, 1);
     if (item.url) URL.revokeObjectURL(item.url);
     await dbDeleteItem(item.id);
     updateThumbnailFromGallery();
@@ -1312,6 +1371,7 @@
   thumbBtn.addEventListener("click", () => {
     if (camera.isRecording || galleryItems.length === 0) return;
     haptic(6);
+    activeCategory = "all";
     galleryIndex = 0;
     renderGalleryModalItem();
     previewModal.hidden = false;
@@ -1325,7 +1385,8 @@
   });
 
   galleryNextBtn.addEventListener("click", () => {
-    if (galleryIndex < galleryItems.length - 1) {
+    const items = getFilteredItems();
+    if (galleryIndex < items.length - 1) {
       galleryIndex += 1;
       renderGalleryModalItem();
     }
@@ -1336,7 +1397,8 @@
   });
 
   downloadLink.addEventListener("click", (e) => {
-    const current = galleryItems[galleryIndex];
+    const items = getFilteredItems();
+    const current = items[galleryIndex];
     if (/iPad|iPhone|iPod/.test(navigator.userAgent) && current) {
       e.preventDefault();
       saveMedia(current, false);
@@ -1348,15 +1410,23 @@
     previewModal.hidden = true;
   });
 
-  // Tap dark backdrop outside the centered card to close gallery
-  previewModal.addEventListener("click", (e) => {
-    if (e.target === previewModal) {
+  // Keyboard navigation inside editorial Archive view
+  window.addEventListener("keydown", (e) => {
+    if (previewModal.hidden) return;
+    const items = getFilteredItems();
+    if (e.key === "Escape") {
       previewVideo.pause();
       previewModal.hidden = true;
+    } else if ((e.key === "ArrowRight" || e.key === "ArrowDown") && galleryIndex < items.length - 1) {
+      galleryIndex += 1;
+      renderGalleryModalItem();
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowUp") && galleryIndex > 0) {
+      galleryIndex -= 1;
+      renderGalleryModalItem();
     }
   });
 
-  // Swipe left/right inside gallery card to browse saved items
+  // Swipe left/right inside archive stage to browse saved items
   let galSwipeX = null;
   galleryStage.addEventListener("touchstart", (e) => {
     if (e.touches.length === 1) galSwipeX = e.touches[0].clientX;
@@ -1366,7 +1436,8 @@
     const dx = e.changedTouches[0].clientX - galSwipeX;
     galSwipeX = null;
     if (Math.abs(dx) < 42) return;
-    if (dx < 0 && galleryIndex < galleryItems.length - 1) {
+    const items = getFilteredItems();
+    if (dx < 0 && galleryIndex < items.length - 1) {
       galleryIndex += 1;
       renderGalleryModalItem();
     } else if (dx > 0 && galleryIndex > 0) {
@@ -1391,7 +1462,9 @@
     updateFormatFrameLayout();
   });
 
-  // Instant Launch — One Camera. One Identity.
+  // Instant Launch — opens directly to PHOTO mode
+  timerWrap.classList.add("hidden-mode");
+  micBtn.classList.add("hidden-mode");
   updateExposureVisuals();
   updateFormatFrameLayout();
   centerActiveMode();
