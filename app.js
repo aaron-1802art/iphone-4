@@ -162,6 +162,7 @@
   let styleIdx = 0;
   const filterOptions = [
     { name: "FILTER", idx: 0.0, toast: "Filter: Off" },
+    { name: "VISTA", idx: 4.0, toast: "Filter: Teal Cinema (Vista)" },
     { name: "MONO", idx: 1.0, toast: "Filter: Silver Mono" },
     { name: "COOL", idx: 2.0, toast: "Filter: Cool Dusk" },
     { name: "FADE", idx: 3.0, toast: "Filter: Faded Film" }
