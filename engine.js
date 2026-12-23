@@ -184,6 +184,8 @@
     uniform float u_flipY;
     uniform float u_exposureEV;
     uniform vec2 u_stabOffset;
+    uniform vec2 u_focusPoint;     // normalized (0..1) tapped focus point in screen UV
+    uniform float u_focusStrength; // 0 = full frame natural, 1 = selective focus on tapped region
 
     out vec4 outColor;
 
@@ -235,18 +237,37 @@
       base.g = texture(u_tex, uv).g;
       base.b = texture(u_tex, clamp(uv - chOff * 0.9, 0.0, 1.0)).b;
 
-      // 2. Crisp optical micro-diffusion (keeps high-res detail intact; adapts cleaner when zoomed)
+      // 2. Optical focus system: tack-sharp at tapped focus point with gentle natural falloff away from it
       float zoomSharp = smoothstep(1.15, 2.2, u_zoom);
-      vec2 px = 0.60 / max(u_texSize, vec2(1.0));
+      vec2 px = 0.65 / max(u_texSize, vec2(1.0));
       vec3 soft = (
         texture(u_tex, clamp(uv + vec2( px.x,  px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2(-px.x,  px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2( px.x, -px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2(-px.x, -px.y), 0.0, 1.0)).rgb
       ) * 0.25;
-      vec3 col = mix(base, soft, mix(0.14, 0.22, nightFactor) * (1.0 - zoomSharp * 0.65));
-      // Subtle unsharp recovery when digitally zoomed so zoomed shots stay crisp
-      col += (base - soft) * (0.28 * zoomSharp);
+
+      // Distance from tapped focus point (corrected slightly for vertical/horizontal aspect)
+      vec2 fDelta = v_uv - u_focusPoint;
+      fDelta.x *= (u_outSize.x / max(u_outSize.y, 1.0));
+      float fDist = length(fDelta);
+      float inFocus = 1.0 - smoothstep(0.14, 0.62, fDist);
+      float outOfFocus = (1.0 - inFocus) * u_focusStrength;
+
+      // Subtle wider optical defocus only outside the focus zone (never artificial cutout blur)
+      vec2 dpx = 2.0 / max(u_texSize, vec2(1.0));
+      vec3 wideSoft = (
+        texture(u_tex, clamp(uv + vec2( dpx.x, 0.0), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(-dpx.x, 0.0), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(0.0,  dpx.y), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(0.0, -dpx.y), 0.0, 1.0)).rgb
+      ) * 0.25;
+
+      vec3 col = mix(base, soft, mix(0.12, 0.20, nightFactor) * (1.0 - zoomSharp * 0.65));
+      col = mix(col, wideSoft, outOfFocus * 0.36);
+      // Crisp micro-clarity boost directly on the focused subject (and when digitally zoomed)
+      float clarify = zoomSharp * 0.28 + inFocus * u_focusStrength * 0.22;
+      col += (base - soft) * clarify;
 
       // 3. Direct, clearly visible user exposure EV (-2.0 to +2.0 EV)
       float evMult = exp2(u_exposureEV * 1.15);
@@ -449,7 +470,8 @@
       this.uMeter = this._cacheUniforms(this.meterProg, ["u_tex"]);
       this.uSig = this._cacheUniforms(this.sigProg, [
         "u_tex", "u_bloomTex", "u_wideBloomTex", "u_smearTex", "u_sceneTex",
-        "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY", "u_exposureEV", "u_stabOffset"
+        "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY",
+        "u_exposureEV", "u_stabOffset", "u_focusPoint", "u_focusStrength"
       ]);
 
       this.posBright = gl.getAttribLocation(this.brightProg, "a_pos");
@@ -516,7 +538,17 @@
       }
       this._ensureFBOs(outW, outH);
 
-      const { time = 0, mirror = false, zoom = 1.0, exposureEV = 0.0, stabX = 0.0, stabY = 0.0 } = opts;
+      const {
+        time = 0,
+        mirror = false,
+        zoom = 1.0,
+        exposureEV = 0.0,
+        stabX = 0.0,
+        stabY = 0.0,
+        focusX = 0.5,
+        focusY = 0.5,
+        focusStrength = 0.0
+      } = opts;
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.sourceTex);
@@ -621,6 +653,8 @@
       gl.uniform1f(this.uSig.u_flipY, 1.0);
       gl.uniform1f(this.uSig.u_exposureEV, exposureEV);
       gl.uniform2f(this.uSig.u_stabOffset, stabX, stabY);
+      gl.uniform2f(this.uSig.u_focusPoint, focusX, focusY);
+      gl.uniform1f(this.uSig.u_focusStrength, focusStrength);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       return true;

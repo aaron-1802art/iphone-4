@@ -396,6 +396,27 @@ body {
   opacity: 1;
 }
 
+.aeaf-lock-pill {
+  position: absolute;
+  top: 2.6cqw;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ffd60a;
+  color: #000000;
+  font-family: inherit;
+  font-size: 2.4cqw;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 0.65cqw 2.4cqw;
+  border-radius: 1.2cqw;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.aeaf-lock-pill.hidden {
+  display: none;
+}
+
 .ev-reset-pill {
   position: absolute;
   top: 2.6cqw;
@@ -413,6 +434,10 @@ body {
   border-radius: 3cqw;
   z-index: 4;
   cursor: pointer;
+}
+
+.ev-reset-pill.shifted {
+  top: 9.2cqw;
 }
 
 .ev-reset-pill.hidden {
