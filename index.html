@@ -140,17 +140,25 @@
       </footer>
     </section>
 
-    <!-- Minimal Media Preview Modal -->
+    <!-- In-App Gallery & Preview Modal -->
     <div class="preview-modal" id="previewModal" hidden>
       <div class="preview-topbar">
-        <a class="preview-action" id="downloadLink" download="camera01">Save</a>
-        <button class="preview-action" id="closePreviewBtn" type="button">Done</button>
+        <button class="preview-action preview-delete" id="deleteMediaBtn" type="button">Delete</button>
+        <span class="preview-counter" id="previewCounter">1 / 1</span>
+        <div class="preview-right-actions">
+          <a class="preview-action" id="downloadLink" download="camera01">Save</a>
+          <button class="preview-action" id="closePreviewBtn" type="button">Done</button>
+        </div>
       </div>
       <div class="preview-body">
+        <button class="gallery-nav gallery-prev" id="galleryPrevBtn" type="button" aria-label="Previous item">‹</button>
         <img id="previewImg" alt="Captured photo" hidden />
         <video id="previewVideo" controls playsinline hidden></video>
+        <button class="gallery-nav gallery-next" id="galleryNextBtn" type="button" aria-label="Next item">›</button>
       </div>
     </div>
+
+    <div class="save-toast" id="saveToast" aria-live="polite"></div>
   </main>
 
   <script src="engine.js"></script>

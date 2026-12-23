@@ -44,8 +44,13 @@
   const previewModal = document.getElementById("previewModal");
   const previewImg = document.getElementById("previewImg");
   const previewVideo = document.getElementById("previewVideo");
+  const previewCounter = document.getElementById("previewCounter");
+  const deleteMediaBtn = document.getElementById("deleteMediaBtn");
+  const galleryPrevBtn = document.getElementById("galleryPrevBtn");
+  const galleryNextBtn = document.getElementById("galleryNextBtn");
   const downloadLink = document.getElementById("downloadLink");
   const closePreviewBtn = document.getElementById("closePreviewBtn");
+  const saveToast = document.getElementById("saveToast");
 
   // Camera Hardware & Recording State
   const camera = {
@@ -80,7 +85,14 @@
   let micEnabled = false;
   let currentMode = "video";
   let currentFormat = "square"; // "square" (1:1) | "cinema" (2.39:1)
-  let latestMedia = null;
+  let galleryItems = []; // newest first: [{ id, type, blob, url, thumbUrl, ext, mime, formatTag, createdAt }]
+  let galleryIndex = 0;
+  let toastTimeout = null;
+  let stabX = 0;
+  let stabY = 0;
+  let targetStabX = 0;
+  let targetStabY = 0;
+  let gyroActive = false;
   let focusDimTimeout = null;
   let focusHideTimeout = null;
   let focusActive = false;
@@ -95,6 +107,113 @@
   let zoomTimeout = null;
   let pinchStartDist = 0;
   let pinchStartZoom = 1.0;
+
+  // Persistent In-App Gallery (IndexedDB)
+  const DB_NAME = "camera01_gallery_db";
+  const STORE_NAME = "media";
+  let dbPromise = null;
+
+  function openGalleryDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve) => {
+      if (!window.indexedDB) {
+        resolve(null);
+        return;
+      }
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: "id" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+    return dbPromise;
+  }
+
+  async function dbPutItem(record) {
+    const db = await openGalleryDB();
+    if (!db) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  async function dbDeleteItem(id) {
+    const db = await openGalleryDB();
+    if (!db) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  async function loadGalleryFromDB() {
+    const db = await openGalleryDB();
+    if (!db) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => {
+          const rows = Array.isArray(req.result) ? req.result : [];
+          rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          galleryItems = rows.map((r) => ({
+            ...r,
+            url: r.blob ? URL.createObjectURL(r.blob) : ""
+          }));
+          updateThumbnailFromGallery();
+          resolve();
+        };
+        req.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  function updateThumbnailFromGallery() {
+    if (galleryItems.length > 0 && galleryItems[0].thumbUrl) {
+      thumbImg.src = galleryItems[0].thumbUrl;
+    } else if (galleryItems.length > 0 && galleryItems[0].type === "photo") {
+      thumbImg.src = galleryItems[0].url;
+    } else {
+      thumbImg.removeAttribute("src");
+    }
+  }
+
+  function showToast(msg) {
+    saveToast.textContent = msg;
+    saveToast.classList.add("visible");
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => saveToast.classList.remove("visible"), 1900);
+  }
+
+  // Subtle gyro micro-stabilization (zero permission popup; active wherever devicemotion fires)
+  window.addEventListener("devicemotion", (e) => {
+    const rr = e.rotationRate;
+    if (!rr || (rr.alpha === null && rr.beta === null)) return;
+    gyroActive = true;
+    const rx = (rr.beta || 0) * 0.00018;
+    const ry = (rr.alpha || 0) * 0.00018;
+    targetStabX = Math.max(-0.018, Math.min(0.018, targetStabX * 0.86 - ry));
+    targetStabY = Math.max(-0.018, Math.min(0.018, targetStabY * 0.86 - rx));
+  }, { passive: true });
 
   function haptic(ms = 10) {
     if (navigator.vibrate) navigator.vibrate(ms);
@@ -190,11 +309,20 @@
     const t0 = performance.now();
     const { w, h } = computePreviewSize();
 
+    if (gyroActive) {
+      stabX += (targetStabX - stabX) * 0.18;
+      stabY += (targetStabY - stabY) * 0.18;
+      targetStabX *= 0.90;
+      targetStabY *= 0.90;
+    }
+
     previewEngine.render(videoEl, videoEl.videoWidth, videoEl.videoHeight, w, h, {
       time: ts * 0.001,
       mirror: camera.facingMode === "user",
       zoom: camera.hardwareZoom ? 1.0 : camera.zoomFactor,
-      exposureEV: camera.hwExposureRange ? 0.0 : camera.exposureEV
+      exposureEV: camera.hwExposureRange ? 0.0 : camera.exposureEV,
+      stabX: gyroActive ? stabX : 0,
+      stabY: gyroActive ? stabY : 0
     });
 
     const elapsed = performance.now() - t0;
@@ -569,8 +697,19 @@
 
       if (blob) {
         const url = URL.createObjectURL(blob);
-        setLatestMedia({ type: "photo", url, blob, ext: "jpg", mime: "image/jpeg", formatTag: formatTag() }, url);
-        saveMedia(latestMedia, true);
+        const item = {
+          id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          type: "photo",
+          url,
+          blob,
+          thumbUrl: url,
+          ext: "jpg",
+          mime: "image/jpeg",
+          formatTag: formatTag(),
+          createdAt: Date.now()
+        };
+        await addItemToGallery(item);
+        saveMedia(item, true);
       }
     } finally {
       if (shouldFlash) {
@@ -650,7 +789,7 @@
       if (e.data && e.data.size > 0) camera.recordedChunks.push(e.data);
     };
 
-    camera.mediaRecorder.onstop = () => {
+    camera.mediaRecorder.onstop = async () => {
       stopTracks(camera.micStream);
       camera.micStream = null;
       stopTracks(camera.fxStream);
@@ -675,8 +814,19 @@
         thumbUrl = tc.toDataURL("image/jpeg", 0.90);
       }
 
-      setLatestMedia({ type: "video", url, blob, ext, mime: blobType, formatTag: formatTag() }, thumbUrl);
-      saveMedia(latestMedia, true);
+      const item = {
+        id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: "video",
+        url,
+        blob,
+        thumbUrl,
+        ext,
+        mime: blobType,
+        formatTag: formatTag(),
+        createdAt: Date.now()
+      };
+      await addItemToGallery(item);
+      saveMedia(item, true);
     };
 
     if (flashModes[flashIdx] === "on") setTorch(true);
@@ -716,12 +866,62 @@
     timerText.textContent = "00:00:00";
   }
 
-  function setLatestMedia(media, thumbUrl) {
-    if (latestMedia && latestMedia.url && latestMedia.url !== media.url) {
-      URL.revokeObjectURL(latestMedia.url);
+  async function addItemToGallery(item) {
+    galleryItems.unshift(item);
+    updateThumbnailFromGallery();
+    await dbPutItem({
+      id: item.id,
+      type: item.type,
+      blob: item.blob,
+      thumbUrl: item.type === "video" ? item.thumbUrl : "",
+      ext: item.ext,
+      mime: item.mime,
+      formatTag: item.formatTag,
+      createdAt: item.createdAt
+    });
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    showToast(isIOS ? "Saved in app • Tap thumbnail to Save to Photos" : "Saved in app & downloaded");
+  }
+
+  function renderGalleryModalItem() {
+    if (galleryItems.length === 0) {
+      previewVideo.pause();
+      previewModal.hidden = true;
+      updateThumbnailFromGallery();
+      return;
     }
-    latestMedia = media;
-    if (thumbUrl) thumbImg.src = thumbUrl;
+    galleryIndex = Math.max(0, Math.min(galleryIndex, galleryItems.length - 1));
+    const item = galleryItems[galleryIndex];
+    const isPhoto = item.type === "photo";
+    previewCounter.textContent = `${galleryIndex + 1} / ${galleryItems.length}`;
+    galleryPrevBtn.hidden = galleryItems.length <= 1 || galleryIndex === 0;
+    galleryNextBtn.hidden = galleryItems.length <= 1 || galleryIndex === galleryItems.length - 1;
+
+    previewImg.hidden = !isPhoto;
+    previewVideo.hidden = isPhoto;
+    if (isPhoto) {
+      previewVideo.pause();
+      previewImg.src = item.url;
+    } else {
+      previewVideo.src = item.url;
+      previewVideo.play().catch(() => {});
+    }
+    downloadLink.href = item.url;
+    downloadLink.download = `camera01_${item.formatTag || formatTag()}_${item.createdAt || Date.now()}.${item.ext}`;
+  }
+
+  async function deleteCurrentGalleryItem() {
+    if (galleryItems.length === 0) return;
+    const item = galleryItems[galleryIndex];
+    const ok = window.confirm(`Delete this ${item.type}? This cannot be undone.`);
+    if (!ok) return;
+
+    haptic(10);
+    galleryItems.splice(galleryIndex, 1);
+    if (item.url) URL.revokeObjectURL(item.url);
+    await dbDeleteItem(item.id);
+    updateThumbnailFromGallery();
+    renderGalleryModalItem();
   }
 
   function formatTag() {
@@ -1013,26 +1213,36 @@
   }, { passive: false });
 
   thumbBtn.addEventListener("click", () => {
-    if (camera.isRecording || !latestMedia) return;
+    if (camera.isRecording || galleryItems.length === 0) return;
     haptic(6);
-    const isPhoto = latestMedia.type === "photo";
-    previewImg.hidden = !isPhoto;
-    previewVideo.hidden = isPhoto;
-    if (isPhoto) {
-      previewImg.src = latestMedia.url;
-    } else {
-      previewVideo.src = latestMedia.url;
-      previewVideo.play().catch(() => { });
-    }
-    downloadLink.href = latestMedia.url;
-    downloadLink.download = `camera01_${latestMedia.formatTag || formatTag()}_${Date.now()}.${latestMedia.ext}`;
+    galleryIndex = 0;
+    renderGalleryModalItem();
     previewModal.hidden = false;
   });
 
+  galleryPrevBtn.addEventListener("click", () => {
+    if (galleryIndex > 0) {
+      galleryIndex -= 1;
+      renderGalleryModalItem();
+    }
+  });
+
+  galleryNextBtn.addEventListener("click", () => {
+    if (galleryIndex < galleryItems.length - 1) {
+      galleryIndex += 1;
+      renderGalleryModalItem();
+    }
+  });
+
+  deleteMediaBtn.addEventListener("click", () => {
+    deleteCurrentGalleryItem();
+  });
+
   downloadLink.addEventListener("click", (e) => {
-    if (/iPad|iPhone|iPod/.test(navigator.userAgent) && latestMedia) {
+    const current = galleryItems[galleryIndex];
+    if (/iPad|iPhone|iPod/.test(navigator.userAgent) && current) {
       e.preventDefault();
-      saveMedia(latestMedia, false);
+      saveMedia(current, false);
     }
   });
 
@@ -1061,5 +1271,6 @@
   updateExposureVisuals();
   updateFormatFrameLayout();
   centerActiveMode();
+  loadGalleryFromDB();
   initCamera();
 })();

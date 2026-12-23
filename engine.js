@@ -183,6 +183,7 @@
     uniform float u_zoom;
     uniform float u_flipY;
     uniform float u_exposureEV;
+    uniform vec2 u_stabOffset;
 
     out vec4 outColor;
 
@@ -195,7 +196,9 @@
     vec2 mapUV(vec2 uv) {
       float texA = u_texSize.x / max(u_texSize.y, 1.0);
       float outA = u_outSize.x / max(u_outSize.y, 1.0);
-      vec2 r = (uv - 0.5) / max(u_zoom, 1.0) + 0.5;
+      // Slight 1.04x overscan only when micro-stabilization offset is active
+      float stabZoom = (abs(u_stabOffset.x) + abs(u_stabOffset.y) > 0.0001) ? 1.045 : 1.0;
+      vec2 r = (uv - 0.5) / max(u_zoom * stabZoom, 1.0) + 0.5 + u_stabOffset;
       if (texA > outA) {
         r.x = (r.x - 0.5) * (outA / texA) + 0.5;
       } else {
@@ -293,9 +296,20 @@
       vec3 highTint = vec3(1.06, 1.02, 0.90);    // creamy warm highlights
       col *= mix(vec3(1.0), shadowTint * wShadow + midTint * wMid + highTint * wHigh, mix(0.32, 0.62, nightFactor));
 
-      // 9. Preserve vivid cherry-reds (brake lights, shop windows) & warm amber saturation
+      // 9. Preserve vivid cherry-reds (cinematic film crimson boost & gentle red halation)
       float gLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(gLum), col, 1.18);
+
+      // Selective cinematic red pop (protects skin warmth while making traffic/brake/neon reds glow)
+      float redDominance = clamp((col.r - max(col.g, col.b)) * 2.5, 0.0, 1.0);
+      float redHighlight = smoothstep(0.14, 0.75, col.r) * redDominance;
+      col.r = clamp(col.r + redHighlight * 0.16, 0.0, 1.0);
+      col.g = max(0.0, col.g - redHighlight * 0.045);
+      col.b = max(0.0, col.b - redHighlight * 0.04);
+
+      // Subtle CineStill-style crimson halation radiating from bright red bloom pixels
+      float redBloom = clamp((tightBloom.r - max(tightBloom.g, tightBloom.b)) * 2.8, 0.0, 1.0);
+      col += vec3(0.32, 0.03, 0.03) * redBloom * smoothstep(0.15, 0.85, tightBloom.r);
 
       // 10. Deep warm dark floor (espresso-charcoal, NOT blue-grey wash)
       vec3 blackFloor = vec3(0.024, 0.017, 0.012) * clamp(evMult, 0.35, 1.25);
@@ -432,7 +446,7 @@
       this.uMeter = this._cacheUniforms(this.meterProg, ["u_tex"]);
       this.uSig = this._cacheUniforms(this.sigProg, [
         "u_tex", "u_bloomTex", "u_wideBloomTex", "u_smearTex", "u_sceneTex",
-        "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY", "u_exposureEV"
+        "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY", "u_exposureEV", "u_stabOffset"
       ]);
 
       this.posBright = gl.getAttribLocation(this.brightProg, "a_pos");
@@ -499,7 +513,7 @@
       }
       this._ensureFBOs(outW, outH);
 
-      const { time = 0, mirror = false, zoom = 1.0, exposureEV = 0.0 } = opts;
+      const { time = 0, mirror = false, zoom = 1.0, exposureEV = 0.0, stabX = 0.0, stabY = 0.0 } = opts;
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.sourceTex);
@@ -603,6 +617,7 @@
       gl.uniform1f(this.uSig.u_zoom, zoom);
       gl.uniform1f(this.uSig.u_flipY, 1.0);
       gl.uniform1f(this.uSig.u_exposureEV, exposureEV);
+      gl.uniform2f(this.uSig.u_stabOffset, stabX, stabY);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       return true;
