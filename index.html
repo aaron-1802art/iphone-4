@@ -43,6 +43,7 @@
           </button>
 
           <div class="format-strip" id="formatStrip" role="tablist" aria-label="Aspect ratio format">
+            <span class="format-thumb" id="formatThumb" aria-hidden="true"></span>
             <button class="format-btn active" data-format="square" type="button">1:1</button>
             <button class="format-btn" data-format="cinema" type="button">CINE</button>
           </div>
@@ -54,12 +55,18 @@
         </div>
       </header>
 
-      <!-- Viewfinder -->
+      <!-- Full-bleed live camera feed (zero black strips) -->
       <div class="viewfinder" id="viewfinder">
         <div class="format-frame" id="formatFrame">
           <video id="cameraVideo" autoplay playsinline muted></video>
           <canvas id="sensorCanvas"></canvas>
         </div>
+
+        <!-- Translucent real-time crop veils framing exact 1:1 or 2.39:1 capture zone -->
+        <div class="crop-veil crop-veil-top" id="cropVeilTop" aria-hidden="true"></div>
+        <div class="crop-veil crop-veil-bottom" id="cropVeilBottom" aria-hidden="true"></div>
+        <div class="crop-outline" id="cropOutline" aria-hidden="true"></div>
+
         <div class="shutter-blink" id="shutterBlink"></div>
         <div class="screen-flash" id="screenFlash"></div>
         <!-- Tap-to-focus yellow square + vertical sun exposure control -->
@@ -107,7 +114,7 @@
         </div>
       </div>
 
-      <!-- Bottom Bar (centered shutter + circular thumb / VIDEO-PHOTO capsule / circular flip) -->
+      <!-- Bottom Floating Glass Dock -->
       <footer class="bottom-bar">
         <div class="shutter-row">
           <button class="shutter-btn photo-mode" id="shutterBtn" aria-label="Shutter" type="button">
@@ -123,6 +130,7 @@
 
           <div class="mode-selector" id="modeSelector" role="tablist" aria-label="Capture mode">
             <div class="mode-capsule" id="modeTrack">
+              <span class="mode-thumb" id="modeThumb" aria-hidden="true"></span>
               <button class="mode-item" data-mode="video" type="button">VIDEO</button>
               <button class="mode-item active" data-mode="photo" type="button">PHOTO</button>
             </div>

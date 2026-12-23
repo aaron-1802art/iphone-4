@@ -12,6 +12,11 @@
   const sensorCanvas = document.getElementById("sensorCanvas");
   const viewfinder = document.getElementById("viewfinder");
   const formatFrame = document.getElementById("formatFrame");
+  const cropVeilTop = document.getElementById("cropVeilTop");
+  const cropVeilBottom = document.getElementById("cropVeilBottom");
+  const cropOutline = document.getElementById("cropOutline");
+  const modeThumb = document.getElementById("modeThumb");
+  const formatThumb = document.getElementById("formatThumb");
   const cameraStatus = document.getElementById("cameraStatus");
   const cameraStatusMsg = document.getElementById("cameraStatusMsg");
   const cameraRetryBtn = document.getElementById("cameraRetryBtn");
@@ -282,37 +287,69 @@
     return { outW, outH };
   }
 
-  // Resize the live #formatFrame so the viewfinder matches saved output pixel-for-pixel
+  // Full-bleed edge-to-edge camera with translucent sliding crop veils framing 1:1 or 2.39:1
   function updateFormatFrameLayout() {
     const vfRect = viewfinder.getBoundingClientRect();
     if (vfRect.width <= 0 || vfRect.height <= 0) return;
 
+    formatFrame.style.width = "100%";
+    formatFrame.style.height = "100%";
+
     const targetAspect = getFormatTargetAspect();
-    const vfAspect = vfRect.width / vfRect.height;
-    let w = vfRect.width;
-    let h = vfRect.height;
-    if (targetAspect > vfAspect) {
-      h = vfRect.width / targetAspect;
-    } else {
-      w = vfRect.height * targetAspect;
-    }
-    formatFrame.style.width = `${Math.round(w)}px`;
-    formatFrame.style.height = `${Math.round(h)}px`;
+    const boxH = Math.min(vfRect.height, vfRect.width / targetAspect);
+    const veilH = Math.max(0, (vfRect.height - boxH) / 2);
+
+    cropVeilTop.style.height = `${veilH}px`;
+    cropVeilBottom.style.height = `${veilH}px`;
+    cropOutline.style.top = `${veilH}px`;
+    cropOutline.style.height = `${boxH}px`;
+    cropOutline.style.opacity = veilH > 4 ? "1" : "0";
+    syncSlidingThumbs();
   }
 
-  // Adaptive preview resolution sized to EXACT format aspect ratio (so video saves zero black bars!)
+  // Smooth Apple-style sliding glass indicator pills for VIDEO|PHOTO and 1:1|CINE
+  function positionSlidingThumb(thumbEl, activeBtn) {
+    if (!thumbEl || !activeBtn) return;
+    thumbEl.style.width = `${activeBtn.offsetWidth}px`;
+    thumbEl.style.transform = `translateX(${activeBtn.offsetLeft - (thumbEl.offsetLeft || 0)}px)`;
+  }
+
+  function syncSlidingThumbs() {
+    const activeMode = modeItems.find((b) => b.dataset.mode === currentMode);
+    const activeFmt = formatButtons.find((b) => b.dataset.format === currentFormat);
+    if (activeMode) positionSlidingThumb(modeThumb, activeMode);
+    if (activeFmt) positionSlidingThumb(formatThumb, activeFmt);
+  }
+
+  // Offscreen exact-aspect canvas used only while recording video (zero black bars or veil baked in!)
+  let recordCropCanvas = null;
+  let recordCropCtx = null;
+
+  function drawCroppedRecordFrame() {
+    if (!recordCropCanvas || !recordCropCtx || sensorCanvas.width <= 0) return;
+    const sw = sensorCanvas.width;
+    const sh = sensorCanvas.height;
+    const { outW, outH } = computeFormatOutput(sw, sh);
+    if (recordCropCanvas.width !== outW || recordCropCanvas.height !== outH) {
+      recordCropCanvas.width = outW;
+      recordCropCanvas.height = outH;
+    }
+    const sx = Math.floor((sw - outW) / 2);
+    const sy = Math.floor((sh - outH) / 2);
+    recordCropCtx.drawImage(sensorCanvas, sx, sy, outW, outH, 0, 0, outW, outH);
+  }
+
+  // Full-bleed live preview resolution (matches entire viewfinder cleanly with zero black strips)
   function computePreviewSize() {
-    const rect = formatFrame.getBoundingClientRect();
     const vfRect = viewfinder.getBoundingClientRect();
-    const targetAspect = getFormatTargetAspect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const maxW = window.innerWidth <= 600 ? 1080 : 1280;
-    const baseW = Math.min(maxW, Math.round((rect.width || vfRect.width) * dpr));
+    const baseW = Math.min(maxW, Math.round(vfRect.width * dpr));
     let w = Math.max(480, Math.round(baseW * adaptiveScale));
-    let h = Math.max(200, Math.round(w / targetAspect));
-    // Ensure even dimensions for clean MediaRecorder MP4/WebM encoding
-    w = w - (w % 2);
-    h = h - (h % 2);
+    const aspect = vfRect.height / Math.max(vfRect.width, 1);
+    let h = Math.max(480, Math.round(w * aspect));
+    w -= w % 2;
+    h -= h % 2;
     return { w, h };
   }
 
@@ -345,6 +382,10 @@
       focusY: 1.0 - camera.focusY, // flip Y to match WebGL v_uv bottom-left origin
       focusStrength: camera.focusStrength
     });
+
+    if (camera.isRecording && recordCropCanvas) {
+      drawCroppedRecordFrame();
+    }
 
     const elapsed = performance.now() - t0;
     emaFrameMs = emaFrameMs * 0.9 + elapsed * 0.1;
@@ -640,6 +681,12 @@
     // VIDEO | PHOTO sits cleanly inside the fixed frosted capsule pill
   }
 
+  function pulseModeView() {
+    formatFrame.classList.remove("mode-pulse");
+    void formatFrame.offsetWidth;
+    formatFrame.classList.add("mode-pulse");
+  }
+
   function setFormat(format) {
     if (camera.isRecording || format === currentFormat) return;
     haptic(6);
@@ -653,7 +700,8 @@
     haptic(6);
     currentMode = mode;
     modeItems.forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
-    centerActiveMode();
+    syncSlidingThumbs();
+    pulseModeView();
     shutterBtn.classList.toggle("photo-mode", mode !== "video");
     timerWrap.classList.toggle("hidden-mode", mode !== "video");
     micBtn.classList.toggle("hidden-mode", mode !== "video");
@@ -795,7 +843,16 @@
     camera.recordedChunks = [];
 
     const useFX = previewEngine.supported && Boolean(sensorCanvas.captureStream);
-    camera.fxStream = useFX ? sensorCanvas.captureStream(30) : null;
+    if (useFX) {
+      if (!recordCropCanvas) {
+        recordCropCanvas = document.createElement("canvas");
+        recordCropCtx = recordCropCanvas.getContext("2d");
+      }
+      drawCroppedRecordFrame();
+      camera.fxStream = recordCropCanvas.captureStream(30);
+    } else {
+      camera.fxStream = null;
+    }
     const videoTracks = camera.fxStream
       ? camera.fxStream.getVideoTracks()
       : camera.stream.getVideoTracks();
@@ -1396,14 +1453,29 @@
     setZoom(camera.zoomFactor - e.deltaY * 0.004);
   }, { passive: false });
 
-  thumbBtn.addEventListener("click", () => {
+  function openPhotoViewer() {
     if (camera.isRecording || galleryItems.length === 0) return;
     haptic(6);
     galleryIndex = 0;
     carouselPos = 0;
     renderGalleryModalItem();
     previewModal.hidden = false;
-  });
+    requestAnimationFrame(() => {
+      previewModal.classList.add("is-open");
+    });
+  }
+
+  function closePhotoViewer() {
+    previewVideo.pause();
+    previewModal.classList.remove("is-open");
+    setTimeout(() => {
+      if (!previewModal.classList.contains("is-open")) {
+        previewModal.hidden = true;
+      }
+    }, 340);
+  }
+
+  thumbBtn.addEventListener("click", openPhotoViewer);
 
   deleteMediaBtn.addEventListener("click", () => {
     deleteCurrentGalleryItem();
@@ -1417,10 +1489,7 @@
     }
   });
 
-  closePreviewBtn.addEventListener("click", () => {
-    previewVideo.pause();
-    previewModal.hidden = true;
-  });
+  closePreviewBtn.addEventListener("click", closePhotoViewer);
 
   // 3D Carousel Drag / Scrub (touch + mouse)
   let carouselStartX = 0;
@@ -1490,8 +1559,7 @@
   window.addEventListener("keydown", (e) => {
     if (previewModal.hidden) return;
     if (e.key === "Escape") {
-      previewVideo.pause();
-      previewModal.hidden = true;
+      closePhotoViewer();
     } else if (e.key === "ArrowRight" && galleryIndex < galleryItems.length - 1) {
       galleryIndex += 1;
       renderHeroOnly();
@@ -1540,12 +1608,12 @@
     updateFormatFrameLayout();
   });
 
-  // Instant Launch — opens directly to PHOTO mode
+  // Instant Launch — opens directly to full-bleed PHOTO mode
   timerWrap.classList.add("hidden-mode");
   micBtn.classList.add("hidden-mode");
   updateExposureVisuals();
   updateFormatFrameLayout();
-  centerActiveMode();
+  requestAnimationFrame(syncSlidingThumbs);
   loadGalleryFromDB();
   initCamera();
 })();
