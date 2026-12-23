@@ -1,10 +1,10 @@
 :root {
   --bg-black: #000000;
   --viewfinder-navy: #060712;
-  --cool-white: #eaf6ff;
-  --cyan: #64d2ff;
+  --cool-white: #f2f2f2;
+  --cyan: #ffffff;
   --pink-shutter: #ff2d55;
-  --white-shutter: #f4faff;
+  --white-shutter: #f7f7f7;
 }
 
 * {
@@ -441,6 +441,87 @@ body {
   opacity: 1;
 }
 
+/* iPhone 15 / mobile portrait proportions: clean safe-area fit without cramped controls */
+@media (max-width: 520px) {
+  .iphone4-stage {
+    width: 100vw;
+    height: 100dvh;
+    padding-top: max(env(safe-area-inset-top), 6px);
+    padding-bottom: max(env(safe-area-inset-bottom), 10px);
+  }
+
+  .top-bar {
+    height: 54px;
+    padding: 0 14px;
+  }
+
+  .bottom-bar {
+    height: 176px;
+    padding: 10px 20px 14px;
+    justify-content: space-between;
+  }
+
+  .format-strip {
+    margin-bottom: 4px;
+    gap: 10px;
+  }
+
+  .format-btn {
+    font-size: 11px;
+    padding: 4px 12px;
+    border-radius: 14px;
+  }
+
+  .mode-selector {
+    height: 26px;
+  }
+
+  .mode-track {
+    gap: 28px;
+  }
+
+  .mode-item {
+    font-size: 12.5px;
+    letter-spacing: 0.08em;
+  }
+
+  .mode-dot {
+    width: 4px;
+    height: 4px;
+  }
+
+  .thumb-btn,
+  .right-spacer {
+    width: 46px;
+    height: 46px;
+    border-radius: 4px;
+  }
+
+  .shutter-btn {
+    width: 72px;
+    height: 72px;
+  }
+
+  .shutter-ring {
+    border-width: 3px;
+  }
+
+  .shutter-inner {
+    width: 58px;
+    height: 58px;
+  }
+
+  .shutter-btn.recording .shutter-inner {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+  }
+
+  .timer-text {
+    font-size: 17px;
+  }
+}
+
 .camera-status {
   position: absolute;
   bottom: 4cqw;
@@ -452,10 +533,10 @@ body {
   gap: 2.5cqw;
   font-size: 2.9cqw;
   line-height: 1.35;
-  color: rgba(232, 246, 255, 0.88);
-  background: rgba(5, 9, 20, 0.86);
+  color: rgba(255, 255, 255, 0.90);
+  background: rgba(8, 8, 12, 0.88);
   padding: 2.2cqw 3cqw;
-  border: 1px solid rgba(100, 210, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.30);
   border-radius: 1.2cqw;
   z-index: 5;
 }
@@ -466,8 +547,8 @@ body {
 
 .camera-status-btn {
   background: transparent;
-  border: 1px solid rgba(100, 210, 255, 0.6);
-  color: var(--cyan);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  color: #ffffff;
   font-family: inherit;
   font-size: 2.8cqw;
   font-weight: 500;
@@ -512,9 +593,9 @@ body {
 }
 
 .format-btn.active {
-  color: var(--cyan);
-  border-color: rgba(100, 210, 255, 0.72);
-  background: rgba(100, 210, 255, 0.10);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .mode-selector {
@@ -751,9 +832,9 @@ body {
   top: 14px;
   left: 50%;
   transform: translateX(-50%) translateY(-10px);
-  background: rgba(10, 12, 22, 0.88);
-  border: 1px solid rgba(100, 210, 255, 0.42);
-  color: var(--cool-white);
+  background: rgba(12, 12, 16, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
   font-size: 12px;
   letter-spacing: 0.04em;
   padding: 6px 14px;

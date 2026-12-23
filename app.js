@@ -290,10 +290,10 @@
     const rect = formatFrame.getBoundingClientRect();
     const vfRect = viewfinder.getBoundingClientRect();
     const targetAspect = getFormatTargetAspect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const maxW = window.innerWidth <= 600 ? 960 : 1280;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const maxW = window.innerWidth <= 600 ? 1440 : 1920;
     const baseW = Math.min(maxW, Math.round((rect.width || vfRect.width) * dpr));
-    let w = Math.max(360, Math.round(baseW * adaptiveScale));
+    let w = Math.max(480, Math.round(baseW * adaptiveScale));
     let h = Math.max(200, Math.round(w / targetAspect));
     // Ensure even dimensions for clean MediaRecorder MP4/WebM encoding
     w = w - (w % 2);
@@ -364,8 +364,8 @@
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: camera.facingMode },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 }
+            width: { ideal: 3840 },
+            height: { ideal: 2160 }
           },
           audio: false
         });
@@ -566,7 +566,9 @@
   }
 
   function setZoom(nextZoom) {
-    camera.zoomFactor = Math.max(1.0, Math.min(4.0, nextZoom));
+    // Allow 4.0x on native hardware zoom, cap digital zoom at 2.5x so quality never breaks
+    const maxZoom = camera.hardwareZoom ? 4.0 : 2.5;
+    camera.zoomFactor = Math.max(1.0, Math.min(maxZoom, nextZoom));
     if (camera.stream && camera.hardwareZoom) {
       const track = camera.stream.getVideoTracks()[0];
       const caps = track && track.getCapabilities ? track.getCapabilities() : null;
@@ -613,7 +615,7 @@
   async function renderSignaturePhoto(source, srcW, srcH) {
     let { outW, outH } = computeFormatOutput(srcW, srcH);
 
-    const maxDim = 2560;
+    const maxDim = 3840;
     if (Math.max(outW, outH) > maxDim) {
       const s = maxDim / Math.max(outW, outH);
       outW = Math.round(outW * s);
@@ -631,7 +633,7 @@
         exposureEV: camera.hwExposureRange ? 0.0 : camera.exposureEV
       });
       if (ok) {
-        return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.95));
+        return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.97));
       }
     }
 
@@ -767,8 +769,8 @@
     const mimeType = mimeTypes.find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
 
     const opts = mimeType
-      ? { mimeType, videoBitsPerSecond: 4500000 }
-      : { videoBitsPerSecond: 4500000 };
+      ? { mimeType, videoBitsPerSecond: 8000000 }
+      : { videoBitsPerSecond: 8000000 };
 
     try {
       camera.mediaRecorder = new MediaRecorder(recordStream, opts);

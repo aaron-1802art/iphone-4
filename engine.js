@@ -235,15 +235,18 @@
       base.g = texture(u_tex, uv).g;
       base.b = texture(u_tex, clamp(uv - chOff * 0.9, 0.0, 1.0)).b;
 
-      // 2. Authentic vintage CCD softness (keeps landmarks crisp, softens harsh digital sharpening)
-      vec2 px = 1.35 / max(u_texSize, vec2(1.0));
+      // 2. Crisp optical micro-diffusion (keeps high-res detail intact; adapts cleaner when zoomed)
+      float zoomSharp = smoothstep(1.15, 2.2, u_zoom);
+      vec2 px = 0.60 / max(u_texSize, vec2(1.0));
       vec3 soft = (
         texture(u_tex, clamp(uv + vec2( px.x,  px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2(-px.x,  px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2( px.x, -px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2(-px.x, -px.y), 0.0, 1.0)).rgb
       ) * 0.25;
-      vec3 col = mix(base, soft, mix(0.22, 0.34, nightFactor));
+      vec3 col = mix(base, soft, mix(0.14, 0.22, nightFactor) * (1.0 - zoomSharp * 0.65));
+      // Subtle unsharp recovery when digitally zoomed so zoomed shots stay crisp
+      col += (base - soft) * (0.28 * zoomSharp);
 
       // 3. Direct, clearly visible user exposure EV (-2.0 to +2.0 EV)
       float evMult = exp2(u_exposureEV * 1.15);
@@ -315,12 +318,12 @@
       vec3 blackFloor = vec3(0.024, 0.017, 0.012) * clamp(evMult, 0.35, 1.25);
       col = blackFloor + col * (1.0 - blackFloor);
 
-      // 11. Subtle organic CCD low-light grain (never harsh confetti)
-      vec2 gUV = floor(v_uv * u_outSize * 0.85);
+      // 11. Subtle fine luminance grain (scaled finer so high-res photos & zooms stay clean)
+      vec2 gUV = floor(v_uv * u_outSize);
       float n1 = hash(gUV + fract(u_time * 19.37) * 173.1) - 0.5;
       float n2 = hash(gUV * 1.37 + fract(u_time * 7.13) * 91.7 + 13.7) - 0.5;
-      float grainMask = mix(0.92, 0.18, smoothstep(0.08, 0.78, gLum));
-      col += vec3((n1 * 0.65 + n2 * 0.35) * mix(0.018, 0.036, nightFactor) * grainMask);
+      float grainMask = mix(0.90, 0.16, smoothstep(0.08, 0.78, gLum));
+      col += vec3((n1 * 0.65 + n2 * 0.35) * mix(0.014, 0.026, nightFactor) * grainMask);
 
       // 12. Subtle optical camcorder vignette
       float vig = 1.0 - smoothstep(0.26, 0.98, dist2 * 1.65) * 0.22;
