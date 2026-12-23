@@ -1,10 +1,19 @@
 :root {
   --bg-black: #000000;
   --viewfinder-navy: #060712;
-  --cool-white: #f2f2f2;
-  --cyan: #ffffff;
-  --pink-shutter: #ff2d55;
-  --white-shutter: #f7f7f7;
+  --cool-white: #f5f5f7;
+  --accent-yellow: #ffd60a;
+  --pink-shutter: #ff3b30;
+  --white-shutter: #ffffff;
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(28, 28, 32, 0.42) 55%, rgba(18, 18, 22, 0.50) 100%);
+  --glass-border: 0.75px solid rgba(255, 255, 255, 0.24);
+  --glass-shadow:
+    inset 0 1px 0.6px rgba(255, 255, 255, 0.38),
+    inset 0 -0.8px 0.6px rgba(255, 255, 255, 0.10),
+    inset 0.6px 0 0.6px rgba(255, 255, 255, 0.14),
+    inset -0.6px 0 0.6px rgba(255, 255, 255, 0.14),
+    0 8px 24px rgba(0, 0, 0, 0.34);
 }
 
 * {
@@ -36,7 +45,7 @@ body {
   background: var(--bg-black);
 }
 
-/* Full-bleed edge-to-edge camera stage (zero black strips) */
+/* Full-bleed edge-to-edge camera stage */
 .iphone4-stage {
   width: min(100vw, calc(100dvh * 2 / 3));
   height: min(100dvh, calc(100vw * 1.5));
@@ -47,89 +56,130 @@ body {
   position: relative;
 }
 
-/* Floating Glass Top Bar over full-bleed live camera */
+@media (max-width: 520px) {
+  .iphone4-stage {
+    width: 100vw;
+    height: 100dvh;
+  }
+}
+
+/* =========================================================
+ * TOP BAR — Borderless icons directly on dimmed live camera
+ * ======================================================= */
 .top-bar {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: calc(54px + max(env(safe-area-inset-top), 6px));
-  padding: max(env(safe-area-inset-top), 6px) 16px 0;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0));
+  height: calc(54px + max(env(safe-area-inset-top), 14px));
+  padding: max(env(safe-area-inset-top), 14px) 20px 0;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0));
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 6;
+  z-index: 8;
+  pointer-events: none;
 }
 
-.top-center-cluster {
+.top-icon-row {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(16, 16, 20, 0.34);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  border: 0.5px solid rgba(255, 255, 255, 0.14);
-  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  gap: 24px;
+  pointer-events: auto;
+  transition: opacity 0.28s var(--spring), transform 0.28s var(--spring);
 }
 
-.icon-btn {
+.top-icon-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
   background: transparent;
   border: none;
   color: #ffffff;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px;
+  justify-content: center;
+  padding: 0;
   cursor: pointer;
-  transition: opacity 0.2s ease, color 0.15s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.55));
+  transition: transform 0.18s var(--spring), color 0.2s ease, opacity 0.2s ease;
 }
 
-.icon-btn:active {
-  transform: scale(0.88);
+.top-icon-btn:active {
+  transform: scale(0.84);
 }
 
-.flash-svg {
-  width: 16px;
-  height: 20px;
+.top-icon-btn.is-yellow {
+  color: var(--accent-yellow);
 }
 
-.mic-svg {
-  width: 16px;
-  height: 20px;
+.top-icon-btn.is-off {
+  opacity: 0.92;
 }
 
-.mic-btn.hidden-mode {
+.top-icon-btn.hidden-mode {
   display: none;
 }
 
-.switch-svg {
-  width: 22px;
-  height: 22px;
+.top-svg {
+  width: 24px;
+  height: 24px;
+  display: block;
 }
 
-.icon-btn.is-on {
-  color: var(--cyan);
-}
-
-.icon-btn.is-off {
-  opacity: 0.48;
-}
-
-.flash-badge {
-  font-size: 2.6cqw;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  color: var(--cyan);
+.top-mini-badge {
+  position: absolute;
+  right: 1px;
+  bottom: 2px;
+  font-size: 8px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   opacity: 0;
-  transition: opacity 0.25s ease;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
 }
 
-.flash-badge.visible {
+.top-mini-badge.visible {
   opacity: 1;
+}
+
+.top-res-btn {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.02;
+  padding: 2px 4px;
+  cursor: pointer;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.55));
+  transition: transform 0.18s var(--spring), color 0.2s ease;
+}
+
+.top-res-btn:active {
+  transform: scale(0.88);
+}
+
+.top-res-btn.is-yellow {
+  color: var(--accent-yellow);
+}
+
+.res-top {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.res-sub {
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.92;
+  margin-top: 1px;
 }
 
 .timer-wrap {
@@ -138,10 +188,16 @@ body {
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(20, 20, 24, 0.44);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 0.5px solid rgba(255, 255, 255, 0.18);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.24s var(--spring);
 }
 
 .iphone4-stage.is-recording .timer-wrap {
@@ -163,14 +219,16 @@ body {
 }
 
 .timer-text {
-  font-size: 16px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   color: #ffffff;
 }
 
-/* Full-bleed edge-to-edge live viewfinder */
+/* =========================================================
+ * VIEWFINDER — Full-bleed live camera + translucent crop veils
+ * ======================================================= */
 .viewfinder {
   position: absolute;
   inset: 0;
@@ -188,11 +246,11 @@ body {
   height: 100%;
   background: var(--viewfinder-navy);
   overflow: hidden;
-  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+  transition: transform 0.36s var(--spring), opacity 0.24s ease;
 }
 
 .format-frame.mode-pulse {
-  animation: modeSettle 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: modeSettle 0.36s var(--spring);
 }
 
 @keyframes modeSettle {
@@ -200,18 +258,18 @@ body {
   100% { transform: scale(1); opacity: 1; }
 }
 
-/* Translucent real-time crop veils framing 1:1 / 2.39:1 (zero solid black strips!) */
+/* Subtle translucent dark glass crop veils framing exact 1:1 / 2.39:1 capture zone */
 .crop-veil {
   position: absolute;
   left: 0;
   right: 0;
   height: 0;
-  background: rgba(0, 0, 0, 0.38);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: rgba(8, 8, 10, 0.42);
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
   pointer-events: none;
   z-index: 2;
-  transition: height 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height 0.44s var(--spring);
 }
 
 .crop-veil-top {
@@ -222,15 +280,146 @@ body {
   bottom: 0;
 }
 
+/* Active capture frame housing grid, horizon level & zoom pills */
 .crop-outline {
   position: absolute;
   left: 0;
   right: 0;
-  border-top: 0.5px solid rgba(255, 255, 255, 0.20);
-  border-bottom: 0.5px solid rgba(255, 255, 255, 0.20);
+  border-top: 0.5px solid rgba(255, 255, 255, 0.22);
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.22);
   pointer-events: none;
   z-index: 3;
-  transition: top 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+  transition: top 0.44s var(--spring), height 0.44s var(--spring), opacity 0.3s ease;
+}
+
+/* Rule-of-thirds 3x3 grid */
+.rule-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.grid-line {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.40);
+  box-shadow: 0 0 1px rgba(0, 0, 0, 0.28);
+}
+
+.grid-v {
+  top: 0;
+  bottom: 0;
+  width: 0.65px;
+}
+
+.grid-v1 { left: 33.3333%; }
+.grid-v2 { left: 66.6666%; }
+
+.grid-h {
+  left: 0;
+  right: 0;
+  height: 0.65px;
+}
+
+.grid-h1 { top: 33.3333%; }
+.grid-h2 { top: 66.6666%; }
+
+/* Live Horizon Level indicator (middle of frame, matches reference) */
+.horizon-level {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48%;
+  height: 20px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+
+.horizon-level.visible {
+  opacity: 1;
+}
+
+.level-tick {
+  width: 24px;
+  height: 1.5px;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+}
+
+.level-bar {
+  flex: 1;
+  height: 1.5px;
+  margin: 0 6px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  transform-origin: center center;
+  transition: background-color 0.16s ease;
+}
+
+.horizon-level.is-level .level-tick,
+.horizon-level.is-level .level-bar {
+  background: var(--accent-yellow);
+}
+
+/* Zoom Selector nestled inside bottom-center of active frame (.5  (1x)  2) */
+.zoom-pills {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: auto;
+  z-index: 6;
+  transition: opacity 0.28s var(--spring), transform 0.28s var(--spring);
+}
+
+.zoom-pill {
+  min-width: 38px;
+  height: 38px;
+  padding: 0 6px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.94);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.26s var(--spring),
+    color 0.2s ease,
+    transform 0.22s var(--spring),
+    box-shadow 0.26s var(--spring);
+}
+
+.zoom-pill:active {
+  transform: scale(0.88);
+}
+
+.zoom-pill.active {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(28, 28, 32, 0.56) 100%);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  color: var(--accent-yellow);
+  text-shadow: none;
+  box-shadow:
+    inset 0 0.8px 0.5px rgba(255, 255, 255, 0.28),
+    inset 0 -0.6px 0.5px rgba(255, 255, 255, 0.08),
+    0 2px 10px rgba(0, 0, 0, 0.32);
 }
 
 #cameraVideo {
@@ -275,7 +464,7 @@ body {
   background: #fff6ea;
   opacity: 0;
   pointer-events: none;
-  z-index: 30;
+  z-index: 45;
   transition: opacity 0.08s ease-out;
 }
 
@@ -284,13 +473,32 @@ body {
 }
 
 @keyframes shutterFlash {
-  0% {
-    opacity: 0.85;
-  }
+  0% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
 
-  100% {
-    opacity: 0;
-  }
+/* Self-timer countdown overlay */
+.timer-countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 92px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(1.25);
+  transition: opacity 0.2s var(--spring), transform 0.24s var(--spring);
+  z-index: 10;
+}
+
+.timer-countdown.visible {
+  opacity: 1;
+  transform: scale(1);
 }
 
 /* Native-style yellow focus square + vertical sun exposure slider */
@@ -302,7 +510,7 @@ body {
   opacity: 0;
   transform: translate(-50%, -50%);
   transition: opacity 0.25s ease;
-  z-index: 4;
+  z-index: 5;
 }
 
 .focus-control.active {
@@ -318,13 +526,12 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
-  border: 0.38cqw solid #ffd60a;
+  border: 0.38cqw solid var(--accent-yellow);
   box-shadow: 0 0 1cqw rgba(0, 0, 0, 0.45);
-  transform: scale(1);
 }
 
 .focus-control.pulsing .focus-square {
-  animation: focusLockPulse 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: focusLockPulse 0.38s var(--spring);
 }
 
 @keyframes focusLockPulse {
@@ -335,40 +542,13 @@ body {
 
 .focus-square .tick {
   position: absolute;
-  background: #ffd60a;
+  background: var(--accent-yellow);
 }
 
-.focus-square .tick-t {
-  width: 0.36cqw;
-  height: 1.8cqw;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.focus-square .tick-b {
-  width: 0.36cqw;
-  height: 1.8cqw;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.focus-square .tick-l {
-  width: 1.8cqw;
-  height: 0.36cqw;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.focus-square .tick-r {
-  width: 1.8cqw;
-  height: 0.36cqw;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-}
+.focus-square .tick-t { width: 0.36cqw; height: 1.8cqw; top: 0; left: 50%; transform: translateX(-50%); }
+.focus-square .tick-b { width: 0.36cqw; height: 1.8cqw; bottom: 0; left: 50%; transform: translateX(-50%); }
+.focus-square .tick-l { width: 1.8cqw; height: 0.36cqw; left: 0; top: 50%; transform: translateY(-50%); }
+.focus-square .tick-r { width: 1.8cqw; height: 0.36cqw; right: 0; top: 50%; transform: translateY(-50%); }
 
 .exposure-track {
   position: absolute;
@@ -399,22 +579,10 @@ body {
   transition: opacity 0.16s ease, background 0.16s ease;
 }
 
-.focus-control.active .exposure-line {
-  opacity: 1;
-}
-
-.focus-control.adjusting .exposure-line {
-  opacity: 1;
-  background: rgba(255, 214, 10, 0.92);
-}
-
-.exposure-line-top {
-  top: 0;
-}
-
-.exposure-line-bottom {
-  bottom: 0;
-}
+.focus-control.active .exposure-line { opacity: 1; }
+.focus-control.adjusting .exposure-line { opacity: 1; background: rgba(255, 214, 10, 0.92); }
+.exposure-line-top { top: 0; }
+.exposure-line-bottom { bottom: 0; }
 
 .exposure-sun {
   position: absolute;
@@ -425,7 +593,7 @@ body {
   transform: translate(-50%, -50%);
   background: transparent;
   border: none;
-  color: #ffd60a;
+  color: var(--accent-yellow);
   filter: drop-shadow(0 0 0.9cqw rgba(0, 0, 0, 0.65));
   pointer-events: auto;
   cursor: ns-resize;
@@ -444,113 +612,62 @@ body {
   left: 50%;
   transform: translateX(-50%);
   font-size: 2.5cqw;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: #ffd60a;
+  color: var(--accent-yellow);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
   white-space: nowrap;
   opacity: 0;
   transition: opacity 0.15s ease;
 }
 
-.focus-control.adjusting .exposure-readout {
-  opacity: 1;
-}
+.focus-control.adjusting .exposure-readout { opacity: 1; }
 
 .aeaf-lock-pill {
   position: absolute;
-  top: 2.6cqw;
+  top: calc(58px + max(env(safe-area-inset-top), 14px));
   left: 50%;
   transform: translateX(-50%);
-  background: #ffd60a;
+  background: var(--accent-yellow);
   color: #000000;
   font-family: inherit;
-  font-size: 2.4cqw;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  padding: 0.65cqw 2.4cqw;
-  border-radius: 1.2cqw;
-  z-index: 5;
+  padding: 3px 10px;
+  border-radius: 6px;
+  z-index: 7;
   pointer-events: none;
 }
 
-.aeaf-lock-pill.hidden {
-  display: none;
-}
+.aeaf-lock-pill.hidden { display: none; }
 
 .ev-reset-pill {
   position: absolute;
-  top: 2.6cqw;
+  top: calc(58px + max(env(safe-area-inset-top), 14px));
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(6, 8, 18, 0.68);
-  border: 0.24cqw solid rgba(255, 214, 10, 0.65);
-  color: #ffd60a;
-  font-family: inherit;
-  font-size: 2.6cqw;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-  padding: 0.7cqw 2.4cqw;
-  border-radius: 3cqw;
-  z-index: 4;
-  cursor: pointer;
-}
-
-.ev-reset-pill.shifted {
-  top: 9.2cqw;
-}
-
-.ev-reset-pill.hidden {
-  display: none;
-}
-
-.zoom-pills {
-  position: absolute;
-  bottom: calc(158px + max(env(safe-area-inset-bottom), 10px));
-  left: 50%;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background: rgba(16, 16, 20, 0.38);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border: 0.5px solid rgba(255, 255, 255, 0.14);
-  z-index: 6;
-  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.zoom-pill {
-  min-width: 34px;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.85);
+  background: rgba(16, 16, 20, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 0.75px solid rgba(255, 214, 10, 0.7);
+  color: var(--accent-yellow);
   font-family: inherit;
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  padding: 3px 11px;
+  border-radius: 999px;
+  z-index: 7;
   cursor: pointer;
-  transition: background 0.26s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.zoom-pill:active {
-  transform: scale(0.90);
-}
-
-.zoom-pill.active {
-  background: rgba(255, 255, 255, 0.24);
-  color: #ffffff;
-}
+.ev-reset-pill.shifted { top: calc(82px + max(env(safe-area-inset-top), 14px)); }
+.ev-reset-pill.hidden { display: none; }
 
 .zoom-badge {
   position: absolute;
-  bottom: calc(198px + max(env(safe-area-inset-bottom), 10px));
+  top: calc(60px + max(env(safe-area-inset-top), 14px));
   left: 50%;
   transform: translateX(-50%);
   background: rgba(16, 16, 20, 0.52);
@@ -565,25 +682,14 @@ body {
   opacity: 0;
   transition: opacity 0.2s ease;
   pointer-events: none;
-  z-index: 6;
+  z-index: 7;
 }
 
-.zoom-badge.visible {
-  opacity: 1;
-}
-
-/* iPhone 15 / mobile portrait safe-area fit (full-bleed edge-to-edge) */
-@media (max-width: 520px) {
-  .iphone4-stage {
-    width: 100vw;
-    height: 100dvh;
-    background: #000000;
-  }
-}
+.zoom-badge.visible { opacity: 1; }
 
 .camera-status {
   position: absolute;
-  bottom: 58px;
+  bottom: 196px;
   left: 16px;
   right: 16px;
   display: flex;
@@ -592,97 +698,178 @@ body {
   gap: 12px;
   font-size: 12px;
   line-height: 1.35;
-  color: rgba(255, 255, 255, 0.90);
-  background: rgba(14, 15, 18, 0.88);
+  color: rgba(255, 255, 255, 0.94);
+  background: rgba(18, 18, 22, 0.80);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   padding: 10px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  border-radius: 12px;
-  z-index: 5;
+  border: 0.75px solid rgba(255, 255, 255, 0.22);
+  border-radius: 16px;
+  z-index: 9;
 }
 
-.camera-status.hidden {
-  display: none;
-}
+.camera-status.hidden { display: none; }
 
 .camera-status-btn {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.14);
+  border: 0.75px solid rgba(255, 255, 255, 0.48);
   color: #ffffff;
   font-family: inherit;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   padding: 5px 12px;
-  border-radius: 8px;
+  border-radius: 999px;
   cursor: pointer;
   flex-shrink: 0;
 }
 
-/* Format sliding pill inside top floating cluster */
-.format-strip {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.10);
-  transition: opacity 0.2s ease;
-}
-
-.format-thumb {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  width: 0;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.24);
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-.format-btn {
-  position: relative;
-  z-index: 1;
-  background: transparent;
-  border: none;
-  color: rgba(255, 255, 255, 0.68);
-  font-family: inherit;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  padding: 4px 10px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: color 0.24s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.format-btn:active {
-  transform: scale(0.92);
-}
-
-.format-btn.active {
-  color: #ffffff;
-}
-
-/* Floating Transparent Bottom Dock over full-bleed live camera */
+/* =========================================================
+ * BOTTOM BAR — Floating iOS 26 Liquid Glass Controls
+ * ======================================================= */
 .bottom-bar {
   position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.48), rgba(0, 0, 0, 0));
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 16px 22px calc(12px + max(env(safe-area-inset-bottom), 10px));
-  z-index: 6;
+  gap: 20px;
+  padding: 12px 26px calc(12px + max(env(safe-area-inset-bottom), 10px));
+  z-index: 8;
+  transition: opacity 0.28s var(--spring), transform 0.34s var(--spring);
+}
+
+.iphone4-stage.sheet-open .bottom-bar {
+  opacity: 0;
+  transform: translateY(20px) scale(0.96);
+  pointer-events: none;
 }
 
 .shutter-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  justify-items: center;
+}
+
+/* Reusable premium iOS 26 Liquid Glass circle button */
+.glass-circle-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  box-shadow: var(--glass-shadow);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition:
+    transform 0.2s var(--spring),
+    opacity 0.26s var(--spring),
+    color 0.2s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.glass-circle-btn:active {
+  transform: scale(0.88);
+}
+
+.depth-quick-btn {
+  justify-self: start;
+  margin-left: 6px;
+}
+
+.depth-quick-btn.is-yellow {
+  color: var(--accent-yellow);
+  border-color: rgba(255, 214, 10, 0.85);
+}
+
+.f-glyph {
+  font-size: 22px;
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1;
+  transform: translate(-1px, -1px);
+}
+
+.menu-grid-btn {
+  justify-self: end;
+  margin-right: 6px;
+}
+
+.menu-grid-btn.is-active {
+  border: 1.75px solid var(--accent-yellow);
+  box-shadow:
+    inset 0 1px 0.6px rgba(255, 255, 255, 0.34),
+    0 0 14px rgba(255, 214, 10, 0.22),
+    0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.dots-svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+.shutter-btn {
+  width: 78px;
+  height: 78px;
+  position: relative;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.shutter-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.shutter-inner {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--pink-shutter);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  transition:
+    width 0.24s var(--spring),
+    height 0.24s var(--spring),
+    border-radius 0.24s var(--spring),
+    background-color 0.2s ease,
+    transform 0.1s ease;
+}
+
+.shutter-btn:active .shutter-inner {
+  transform: scale(0.91);
+}
+
+.shutter-btn.photo-mode .shutter-inner {
+  background: var(--white-shutter);
+}
+
+.shutter-btn.recording .shutter-inner {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--pink-shutter);
 }
 
 .controls-row {
@@ -690,21 +877,24 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
 }
 
 /* Circular Archive / Camera Roll thumbnail */
 .thumb-btn {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: rgba(16, 16, 20, 0.42);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: rgba(18, 18, 22, 0.54);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: var(--glass-shadow);
   overflow: hidden;
   cursor: pointer;
   padding: 0;
-  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  flex-shrink: 0;
+  transition: opacity 0.26s var(--spring), transform 0.2s var(--spring);
 }
 
 .thumb-btn:active {
@@ -723,36 +913,44 @@ body {
   display: none;
 }
 
-/* Liquid-Glass Sliding Capsule VIDEO | PHOTO Switcher */
+/* Authentic iOS 26 Liquid Glass Mode Capsule (VIDEO | PHOTO) */
 .mode-selector {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1), transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.26s var(--spring), transform 0.26s var(--spring);
 }
 
 .mode-capsule {
   position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 3px;
+  padding: 4px;
   border-radius: 999px;
-  background: rgba(16, 16, 20, 0.40);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  border: 0.5px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(28, 28, 32, 0.42) 55%, rgba(16, 16, 20, 0.52) 100%);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border: 0.75px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0.8px rgba(255, 255, 255, 0.34),
+    inset 0 -0.8px 0.8px rgba(255, 255, 255, 0.10),
+    0 10px 28px rgba(0, 0, 0, 0.38);
 }
 
+/* Raised refractive glass thumb behind active mode text */
 .mode-thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
   width: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.24);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
-  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 55%, rgba(255, 255, 255, 0.18) 100%);
+  box-shadow:
+    inset 0 1px 0.8px rgba(255, 255, 255, 0.52),
+    inset 0 -1px 0.8px rgba(255, 255, 255, 0.16),
+    0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: transform 0.38s var(--spring), width 0.38s var(--spring);
   pointer-events: none;
 }
 
@@ -763,14 +961,14 @@ body {
   border: none;
   border-radius: 999px;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.90);
   cursor: pointer;
-  padding: 8px 18px;
+  padding: 10px 22px;
   white-space: nowrap;
-  transition: color 0.26s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: color 0.24s ease, transform 0.18s var(--spring);
 }
 
 .mode-item:active {
@@ -778,84 +976,31 @@ body {
 }
 
 .mode-item.active {
-  color: #ffffff;
+  color: var(--accent-yellow);
 }
 
-/* Circular frosted camera switch button */
 .switch-circle-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 0.5px solid rgba(255, 255, 255, 0.20);
-  background: rgba(16, 16, 20, 0.42);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+}
+
+.switch-svg {
+  width: 22px;
+  height: 22px;
 }
 
 .switch-circle-btn:active {
-  background: rgba(255, 255, 255, 0.24);
   transform: scale(0.88) rotate(32deg);
 }
 
-.shutter-btn {
-  width: 72px;
-  height: 72px;
-  position: relative;
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.shutter-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.96);
-}
-
-.shutter-inner {
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  background: var(--pink-shutter);
-  transition:
-    width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.2s ease,
-    transform 0.08s ease;
-}
-
-.shutter-btn:active .shutter-inner {
-  transform: scale(0.91);
-}
-
-.shutter-btn.photo-mode .shutter-inner {
-  background: var(--white-shutter);
-}
-
-.shutter-btn.recording .shutter-inner {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  background: var(--pink-shutter);
-}
-
 /* Recording state hides secondary controls */
-.iphone4-stage.is-recording .top-center-cluster,
+.iphone4-stage.is-recording .top-icon-row,
 .iphone4-stage.is-recording .switch-circle-btn,
 .iphone4-stage.is-recording .mode-selector,
 .iphone4-stage.is-recording .thumb-btn,
+.iphone4-stage.is-recording .depth-quick-btn,
+.iphone4-stage.is-recording .menu-grid-btn,
 .iphone4-stage.is-recording .zoom-pills {
   opacity: 0;
   pointer-events: none;
@@ -865,7 +1010,186 @@ body {
   opacity: 1;
 }
 
-/* Fullscreen 3D Curved Carousel Photo View with smooth Apple spring open/close */
+/* =========================================================
+ * iOS 26 LIQUID GLASS CONTROL SHEET (matches reference)
+ * ======================================================= */
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  z-index: 18;
+}
+
+.sheet-backdrop.is-open {
+  opacity: 1;
+}
+
+.sheet-backdrop[hidden] {
+  display: none;
+}
+
+.control-sheet {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: max(env(safe-area-inset-bottom), 10px);
+  max-height: calc(100% - 110px);
+  padding: 10px 18px 26px;
+  border-radius: 38px;
+  background:
+    linear-gradient(158deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 26%, rgba(28, 28, 32, 0.44) 60%, rgba(16, 16, 20, 0.62) 100%);
+  backdrop-filter: blur(36px) saturate(195%) brightness(1.06);
+  -webkit-backdrop-filter: blur(36px) saturate(195%) brightness(1.06);
+  border: 0.75px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1.2px 1px rgba(255, 255, 255, 0.46),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.12),
+    inset 1px 0 0.8px rgba(255, 255, 255, 0.16),
+    inset -1px 0 0.8px rgba(255, 255, 255, 0.16),
+    0 24px 68px rgba(0, 0, 0, 0.56);
+  z-index: 20;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateY(108%) scale(0.94);
+  opacity: 0;
+  transition:
+    transform 0.44s var(--spring),
+    opacity 0.28s ease;
+  will-change: transform, opacity;
+}
+
+.control-sheet.is-open {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+}
+
+.control-sheet.is-dragging {
+  transition: none;
+}
+
+.control-sheet[hidden] {
+  display: none;
+}
+
+.sheet-grabber-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 22px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sheet-grabber {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  row-gap: 24px;
+  column-gap: 10px;
+  justify-items: center;
+  align-items: start;
+}
+
+.sheet-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.sheet-cell-center {
+  grid-column: 2 / 3;
+}
+
+.sheet-circle-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 0.75px solid rgba(255, 255, 255, 0.10);
+  background: rgba(10, 10, 12, 0.54);
+  box-shadow:
+    inset 0 0.8px 0.6px rgba(255, 255, 255, 0.14),
+    inset 0 -0.6px 0.6px rgba(0, 0, 0, 0.35),
+    0 6px 18px rgba(0, 0, 0, 0.24);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition:
+    transform 0.2s var(--spring),
+    background 0.22s ease,
+    border-color 0.22s ease,
+    color 0.2s ease;
+}
+
+.sheet-circle-btn:active {
+  transform: scale(0.90);
+}
+
+.sheet-circle-btn svg {
+  width: 28px;
+  height: 28px;
+  display: block;
+}
+
+.sheet-circle-btn.is-yellow {
+  color: var(--accent-yellow);
+  background: rgba(16, 16, 18, 0.66);
+  border-color: rgba(255, 214, 10, 0.36);
+}
+
+.sheet-ev-glyph {
+  font-size: 27px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.sheet-res-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.05;
+}
+
+.sheet-res-top {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.sheet-res-sub {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.sheet-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.90);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sheet-label.is-yellow {
+  color: var(--accent-yellow);
+}
+
+/* =========================================================
+ * FULLSCREEN 3D CAROUSEL PHOTO VIEWER
+ * ======================================================= */
 .preview-modal {
   position: fixed;
   inset: 0;
@@ -882,9 +1206,7 @@ body {
   opacity: 0;
   transform: scale(0.95) translateY(18px);
   pointer-events: none;
-  transition:
-    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.34s var(--spring), transform 0.38s var(--spring);
 }
 
 .preview-modal.is-open {
@@ -893,9 +1215,7 @@ body {
   pointer-events: auto;
 }
 
-.preview-modal[hidden] {
-  display: none;
-}
+.preview-modal[hidden] { display: none; }
 
 .pv-topbar {
   width: 100%;
@@ -924,9 +1244,7 @@ body {
   transition: opacity 0.15s ease;
 }
 
-.pv-icon-btn:active {
-  opacity: 0.55;
-}
+.pv-icon-btn:active { opacity: 0.55; }
 
 .pv-title {
   justify-self: center;
@@ -982,9 +1300,7 @@ body {
 }
 
 .pv-hero-frame img[hidden],
-.pv-hero-frame video[hidden] {
-  display: none;
-}
+.pv-hero-frame video[hidden] { display: none; }
 
 .pv-date {
   font-size: 15px;
@@ -995,7 +1311,6 @@ body {
   min-height: 20px;
 }
 
-/* 3D Curved Cylinder Thumbnail Carousel */
 .pv-carousel-wrap {
   position: relative;
   width: 100%;
@@ -1009,11 +1324,8 @@ body {
   cursor: grab;
 }
 
-.pv-carousel-wrap:active {
-  cursor: grabbing;
-}
+.pv-carousel-wrap:active { cursor: grabbing; }
 
-/* Soft black edge fade matching reference video */
 .pv-carousel-wrap::before,
 .pv-carousel-wrap::after {
   content: "";
@@ -1069,20 +1381,25 @@ body {
 
 .save-toast {
   position: fixed;
-  top: 14px;
+  top: max(env(safe-area-inset-top), 14px);
   left: 50%;
   transform: translateX(-50%) translateY(-10px);
-  background: rgba(12, 12, 16, 0.90);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 20, 24, 0.76);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 0.75px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.28), 0 8px 24px rgba(0, 0, 0, 0.36);
   color: #ffffff;
   font-size: 12px;
-  letter-spacing: 0.04em;
-  padding: 6px 14px;
-  border-radius: 16px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 7px 15px;
+  border-radius: 999px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s ease;
-  z-index: 40;
+  transition: opacity 0.22s ease, transform 0.28s var(--spring);
+  z-index: 42;
+  white-space: nowrap;
 }
 
 .save-toast.visible {

@@ -15,8 +15,10 @@
   const cropVeilTop = document.getElementById("cropVeilTop");
   const cropVeilBottom = document.getElementById("cropVeilBottom");
   const cropOutline = document.getElementById("cropOutline");
+  const horizonLevel = document.getElementById("horizonLevel");
+  const levelBar = document.getElementById("levelBar");
+  const timerCountdown = document.getElementById("timerCountdown");
   const modeThumb = document.getElementById("modeThumb");
-  const formatThumb = document.getElementById("formatThumb");
   const cameraStatus = document.getElementById("cameraStatus");
   const cameraStatusMsg = document.getElementById("cameraStatusMsg");
   const cameraRetryBtn = document.getElementById("cameraRetryBtn");
@@ -35,14 +37,62 @@
 
   const flashBtn = document.getElementById("flashBtn");
   const flashSlash = document.getElementById("flashSlash");
-  const flashBadge = document.getElementById("flashBadge");
+  const flashMiniBadge = document.getElementById("flashMiniBadge");
+  const liveBtn = document.getElementById("liveBtn");
+  const liveSlash = document.getElementById("liveSlash");
+  const nightBtn = document.getElementById("nightBtn");
+  const nightAutoMark = document.getElementById("nightAutoMark");
+  const nightSlash = document.getElementById("nightSlash");
+  const resBtn = document.getElementById("resBtn");
+  const topResLabel = document.getElementById("topResLabel");
+  const topResSub = document.getElementById("topResSub");
   const micBtn = document.getElementById("micBtn");
   const micSlash = document.getElementById("micSlash");
   const switchBtn = document.getElementById("switchBtn");
+  const depthQuickBtn = document.getElementById("depthQuickBtn");
+  const menuGridBtn = document.getElementById("menuGridBtn");
   const timerWrap = document.getElementById("timerWrap");
   const timerText = document.getElementById("timerText");
 
-  const formatButtons = Array.from(document.querySelectorAll(".format-btn"));
+  const zoomBtn0 = document.getElementById("zoomBtn0");
+  const zoomBtn1 = document.getElementById("zoomBtn1");
+  const zoomBtn2 = document.getElementById("zoomBtn2");
+
+  // Liquid Glass Control Sheet
+  const sheetBackdrop = document.getElementById("sheetBackdrop");
+  const controlSheet = document.getElementById("controlSheet");
+  const sheetGrabber = document.getElementById("sheetGrabber");
+  const sheetFlashBtn = document.getElementById("sheetFlashBtn");
+  const sheetFlashSlash = document.getElementById("sheetFlashSlash");
+  const sheetFlashLabel = document.getElementById("sheetFlashLabel");
+  const sheetLiveBtn = document.getElementById("sheetLiveBtn");
+  const sheetLiveSlash = document.getElementById("sheetLiveSlash");
+  const sheetLiveLabel = document.getElementById("sheetLiveLabel");
+  const sheetAspectBtn = document.getElementById("sheetAspectBtn");
+  const sheetAspectText = document.getElementById("sheetAspectText");
+  const sheetAspectLabel = document.getElementById("sheetAspectLabel");
+  const sheetTimerBtn = document.getElementById("sheetTimerBtn");
+  const sheetTimerSlash = document.getElementById("sheetTimerSlash");
+  const sheetTimerLabel = document.getElementById("sheetTimerLabel");
+  const sheetExposureBtn = document.getElementById("sheetExposureBtn");
+  const sheetExposureGlyph = document.getElementById("sheetExposureGlyph");
+  const sheetExposureLabel = document.getElementById("sheetExposureLabel");
+  const sheetStylesBtn = document.getElementById("sheetStylesBtn");
+  const sheetStylesLabel = document.getElementById("sheetStylesLabel");
+  const sheetFilterBtn = document.getElementById("sheetFilterBtn");
+  const sheetFilterLabel = document.getElementById("sheetFilterLabel");
+  const sheetDepthBtn = document.getElementById("sheetDepthBtn");
+  const sheetDepthSlash = document.getElementById("sheetDepthSlash");
+  const sheetDepthLabel = document.getElementById("sheetDepthLabel");
+  const sheetNightBtn = document.getElementById("sheetNightBtn");
+  const sheetNightAutoMark = document.getElementById("sheetNightAutoMark");
+  const sheetNightSlash = document.getElementById("sheetNightSlash");
+  const sheetNightLabel = document.getElementById("sheetNightLabel");
+  const sheetResBtn = document.getElementById("sheetResBtn");
+  const sheetResTop = document.getElementById("sheetResTop");
+  const sheetResSub = document.getElementById("sheetResSub");
+  const sheetResLabel = document.getElementById("sheetResLabel");
+
   const modeTrack = document.getElementById("modeTrack");
   const modeItems = Array.from(document.querySelectorAll(".mode-item"));
   const shutterBtn = document.getElementById("shutterBtn");
@@ -69,6 +119,8 @@
     initInFlight: null,
     facingMode: "environment",
     hardwareZoom: false,
+    minZoom: 1.0,
+    maxZoom: 2.5,
     hwExposureRange: null, // { min, max } if device supports native exposureCompensation
     zoomFactor: 1.0,
     exposureEV: 0.0,       // -2.0 to +2.0 EV (persists across captures until explicitly reset)
@@ -93,9 +145,47 @@
   let emaFrameMs = 12;
   let adaptiveScale = 1.0;
 
-  // Minimal UI State
+  // Camera Control State (synced between top row & Liquid Glass control sheet)
   const flashModes = ["auto", "on", "off"];
   let flashIdx = 0;
+  let liveEnabled = false;
+  let liveRecordingActive = false;
+  const timerOptions = [0, 3, 10];
+  let timerIdx = 0;
+  let timerCountdownId = null;
+  let isCountingDown = false;
+  const styleOptions = [
+    { name: "STYLES", idx: 0.0, toast: "Style: CCD Signature" },
+    { name: "WARM", idx: 1.0, toast: "Style: Golden Amber" },
+    { name: "NATURAL", idx: 2.0, toast: "Style: Clean Natural" }
+  ];
+  let styleIdx = 0;
+  const filterOptions = [
+    { name: "FILTER", idx: 0.0, toast: "Filter: Off" },
+    { name: "MONO", idx: 1.0, toast: "Filter: Silver Mono" },
+    { name: "COOL", idx: 2.0, toast: "Filter: Cool Dusk" },
+    { name: "FADE", idx: 3.0, toast: "Filter: Faded Film" }
+  ];
+  let filterIdx = 0;
+  const depthOptions = [
+    { name: "DEPTH", val: 0.0, toast: "Depth: Off" },
+    { name: "ƒ 2.8", val: 0.55, toast: "Depth: Subtle ƒ/2.8" },
+    { name: "ƒ 1.4", val: 1.0, toast: "Depth: Strong ƒ/1.4" }
+  ];
+  let depthIdx = 0;
+  const nightOptions = [
+    { mode: "auto", boost: 0.45, label: "NIGHT MODE", toast: "Night Mode: Auto" },
+    { mode: "on", boost: 1.0, label: "NIGHT ON", toast: "Night Mode: On" },
+    { mode: "off", boost: 0.0, label: "NIGHT OFF", toast: "Night Mode: Off" }
+  ];
+  let nightIdx = 0;
+  const resOptions = [
+    { top: "JPEG", sub: "48", maxDim: 3840, quality: 0.94, toast: "JPEG 48 (Max native res)" },
+    { top: "JPEG", sub: "24", maxDim: 2560, quality: 0.90, toast: "JPEG 24 (Balanced)" },
+    { top: "JPEG", sub: "12", maxDim: 1920, quality: 0.86, toast: "JPEG 12 (Compact)" }
+  ];
+  let resIdx = 0;
+  let sheetOpen = false;
   let micEnabled = false;
   let currentMode = "photo";
   let currentFormat = "square"; // "square" (1:1) | "cinema" (2.39:1)
@@ -123,7 +213,6 @@
   let dragStartEV = 0;
   let dragAxisLocked = null; // "v" | "h" | null
   let didDragMove = false;
-  let badgeTimeout = null;
   let zoomTimeout = null;
   let pinchStartDist = 0;
   let pinchStartZoom = 1.0;
@@ -316,10 +405,160 @@
 
   function syncSlidingThumbs() {
     const activeMode = modeItems.find((b) => b.dataset.mode === currentMode);
-    const activeFmt = formatButtons.find((b) => b.dataset.format === currentFormat);
     if (activeMode) positionSlidingThumb(modeThumb, activeMode);
-    if (activeFmt) positionSlidingThumb(formatThumb, activeFmt);
   }
+
+  function syncAllControlUI() {
+    // Flash
+    const fm = flashModes[flashIdx];
+    const flashOn = fm === "on";
+    const flashOff = fm === "off";
+    flashBtn.classList.toggle("is-yellow", flashOn);
+    flashBtn.classList.toggle("is-off", flashOff);
+    flashSlash.setAttribute("opacity", flashOff ? "1" : "0");
+    flashMiniBadge.classList.toggle("visible", fm === "auto");
+    sheetFlashBtn.classList.toggle("is-yellow", flashOn);
+    sheetFlashSlash.setAttribute("opacity", flashOff ? "1" : "0");
+    sheetFlashLabel.textContent = fm === "auto" ? "FLASH" : (flashOn ? "FLASH ON" : "FLASH OFF");
+    sheetFlashLabel.classList.toggle("is-yellow", flashOn);
+
+    // Live
+    liveBtn.classList.toggle("is-yellow", liveEnabled);
+    liveBtn.classList.toggle("is-off", !liveEnabled);
+    liveSlash.setAttribute("opacity", liveEnabled ? "0" : "1");
+    sheetLiveBtn.classList.toggle("is-yellow", liveEnabled);
+    sheetLiveSlash.setAttribute("opacity", liveEnabled ? "0" : "1");
+    sheetLiveLabel.textContent = liveEnabled ? "LIVE ON" : "LIVE";
+    sheetLiveLabel.classList.toggle("is-yellow", liveEnabled);
+
+    // Aspect (1:1 / CINE)
+    const isCine = currentFormat === "cinema";
+    sheetAspectText.textContent = isCine ? "2.39" : "1:1";
+    sheetAspectLabel.textContent = isCine ? "CINE" : "ASPECT";
+    sheetAspectBtn.classList.add("is-yellow");
+    sheetAspectLabel.classList.toggle("is-yellow", isCine);
+
+    // Timer
+    const tSec = timerOptions[timerIdx];
+    sheetTimerBtn.classList.toggle("is-yellow", tSec > 0);
+    sheetTimerSlash.setAttribute("opacity", tSec > 0 ? "0" : "1");
+    sheetTimerLabel.textContent = tSec > 0 ? `${tSec}S TIMER` : "TIMER";
+    sheetTimerLabel.classList.toggle("is-yellow", tSec > 0);
+
+    // Exposure
+    const hasEV = Math.abs(camera.exposureEV) >= 0.05;
+    sheetExposureBtn.classList.toggle("is-yellow", hasEV);
+    sheetExposureGlyph.textContent = hasEV
+      ? `${camera.exposureEV > 0 ? "+" : ""}${camera.exposureEV.toFixed(1)}`
+      : "±";
+    sheetExposureGlyph.style.fontSize = hasEV ? "18px" : "27px";
+    sheetExposureLabel.classList.toggle("is-yellow", hasEV);
+
+    // Styles
+    const st = styleOptions[styleIdx];
+    sheetStylesBtn.classList.toggle("is-yellow", styleIdx !== 0);
+    sheetStylesLabel.textContent = st.name;
+    sheetStylesLabel.classList.toggle("is-yellow", styleIdx !== 0);
+
+    // Filter
+    const fl = filterOptions[filterIdx];
+    sheetFilterBtn.classList.toggle("is-yellow", filterIdx !== 0);
+    sheetFilterLabel.textContent = fl.name;
+    sheetFilterLabel.classList.toggle("is-yellow", filterIdx !== 0);
+
+    // Depth (ƒ)
+    const dp = depthOptions[depthIdx];
+    const dpOn = dp.val > 0;
+    depthQuickBtn.classList.toggle("is-yellow", dpOn);
+    sheetDepthBtn.classList.toggle("is-yellow", dpOn);
+    sheetDepthSlash.setAttribute("opacity", dpOn ? "0" : "1");
+    sheetDepthLabel.textContent = dp.name;
+    sheetDepthLabel.classList.toggle("is-yellow", dpOn);
+
+    // Night Mode
+    const nm = nightOptions[nightIdx];
+    nightBtn.classList.toggle("is-yellow", nm.mode === "on");
+    nightBtn.classList.toggle("is-off", nm.mode === "off");
+    nightAutoMark.setAttribute("opacity", nm.mode === "auto" ? "1" : "0");
+    nightSlash.setAttribute("opacity", nm.mode === "off" ? "1" : "0");
+    sheetNightBtn.classList.toggle("is-yellow", nm.mode === "on");
+    sheetNightAutoMark.setAttribute("opacity", nm.mode === "auto" ? "1" : "0");
+    sheetNightSlash.setAttribute("opacity", nm.mode === "off" ? "1" : "0");
+    sheetNightLabel.textContent = nm.label;
+    sheetNightLabel.classList.toggle("is-yellow", nm.mode === "on");
+
+    // Resolution
+    const rs = resOptions[resIdx];
+    topResLabel.textContent = rs.top;
+    topResSub.textContent = rs.sub;
+    sheetResTop.textContent = rs.top;
+    sheetResSub.textContent = rs.sub;
+    resBtn.classList.toggle("is-yellow", resIdx !== 0);
+    sheetResBtn.classList.toggle("is-yellow", resIdx !== 0);
+    sheetResLabel.classList.toggle("is-yellow", resIdx !== 0);
+  }
+
+  function updateZoomPillOptions() {
+    if (camera.hardwareZoom && camera.minZoom < 0.9) {
+      zoomBtn0.dataset.zoom = String(Math.max(0.5, Number(camera.minZoom.toFixed(1))));
+      zoomBtn0.textContent = ".5";
+      zoomBtn1.dataset.zoom = "1";
+      zoomBtn1.textContent = "1x";
+      zoomBtn2.dataset.zoom = "2";
+      zoomBtn2.textContent = "2";
+    } else {
+      zoomBtn0.dataset.zoom = "1";
+      zoomBtn0.textContent = "1x";
+      zoomBtn1.dataset.zoom = "1.5";
+      zoomBtn1.textContent = "1.5";
+      zoomBtn2.dataset.zoom = "2";
+      zoomBtn2.textContent = "2";
+    }
+    syncZoomPills();
+  }
+
+  function openControlSheet() {
+    if (camera.isRecording) return;
+    haptic(8);
+    sheetOpen = true;
+    stage.classList.add("sheet-open");
+    menuGridBtn.classList.add("is-active");
+    menuGridBtn.setAttribute("aria-expanded", "true");
+    sheetBackdrop.hidden = false;
+    controlSheet.hidden = false;
+    controlSheet.style.transform = "";
+    requestAnimationFrame(() => {
+      sheetBackdrop.classList.add("is-open");
+      controlSheet.classList.add("is-open");
+    });
+  }
+
+  function closeControlSheet() {
+    if (!sheetOpen) return;
+    sheetOpen = false;
+    stage.classList.remove("sheet-open");
+    menuGridBtn.classList.remove("is-active");
+    menuGridBtn.setAttribute("aria-expanded", "false");
+    sheetBackdrop.classList.remove("is-open");
+    controlSheet.classList.remove("is-open", "is-dragging");
+    controlSheet.style.transform = "";
+    setTimeout(() => {
+      if (!sheetOpen) {
+        controlSheet.hidden = true;
+        sheetBackdrop.hidden = true;
+      }
+    }, 360);
+  }
+
+  // Real horizon level via deviceorientation (hides cleanly when unsupported)
+  window.addEventListener("deviceorientation", (e) => {
+    if (e.gamma === null || typeof e.gamma !== "number") return;
+    const clamped = Math.max(-28, Math.min(28, e.gamma));
+    const isLevel = Math.abs(e.gamma) <= 1.4;
+    horizonLevel.classList.add("visible");
+    horizonLevel.classList.toggle("is-level", isLevel);
+    levelBar.style.transform = `rotate(${(-clamped).toFixed(1)}deg)`;
+  }, { passive: true });
 
   // Offscreen exact-aspect canvas used only while recording video (zero black bars or veil baked in!)
   let recordCropCanvas = null;
@@ -368,14 +607,18 @@
       targetStabY *= 0.90;
     }
 
-    // Smooth optical focus rack interpolation
-    camera.focusStrength += (camera.targetFocusStrength - camera.focusStrength) * 0.16;
+    // Smooth optical focus rack interpolation (blends depth control & tap-to-focus)
+    const desiredDepth = Math.max(camera.targetFocusStrength, depthOptions[depthIdx].val);
+    camera.focusStrength += (desiredDepth - camera.focusStrength) * 0.16;
 
     previewEngine.render(videoEl, videoEl.videoWidth, videoEl.videoHeight, w, h, {
       time: ts * 0.001,
       mirror: camera.facingMode === "user",
       zoom: camera.hardwareZoom ? 1.0 : camera.zoomFactor,
       exposureEV: camera.hwExposureRange ? 0.0 : camera.exposureEV,
+      nightBoost: nightOptions[nightIdx].boost,
+      styleIdx: styleOptions[styleIdx].idx,
+      filterIdx: filterOptions[filterIdx].idx,
       stabX: gyroActive ? stabX : 0,
       stabY: gyroActive ? stabY : 0,
       focusX: camera.focusX,
@@ -383,7 +626,7 @@
       focusStrength: camera.focusStrength
     });
 
-    if (camera.isRecording && recordCropCanvas) {
+    if ((camera.isRecording || liveRecordingActive) && recordCropCanvas) {
       drawCroppedRecordFrame();
     }
 
@@ -446,6 +689,8 @@
         if (track) {
           const caps = track.getCapabilities ? track.getCapabilities() : {};
           camera.hardwareZoom = Boolean(caps && caps.zoom);
+          camera.minZoom = (caps && caps.zoom && typeof caps.zoom.min === "number") ? caps.zoom.min : 1.0;
+          camera.maxZoom = (caps && caps.zoom && typeof caps.zoom.max === "number") ? Math.min(caps.zoom.max, 4.0) : (camera.hardwareZoom ? 4.0 : 2.5);
           camera.hwExposureRange = (caps && caps.exposureCompensation && typeof caps.exposureCompensation.min === "number")
             ? { min: caps.exposureCompensation.min, max: caps.exposureCompensation.max }
             : null;
@@ -463,6 +708,7 @@
 
         sensorCanvas.hidden = !previewEngine.supported;
         camera.zoomFactor = 1.0;
+        updateZoomPillOptions();
         hideNotice();
         startRenderLoop();
       } catch (err) {
@@ -587,6 +833,7 @@
     exposureReadout.textContent = formatted;
     evResetPill.textContent = `${formatted} EV`;
     evResetPill.classList.toggle("hidden", Math.abs(ev) < 0.05);
+    syncAllControlUI();
   }
 
   function scheduleFocusDismiss() {
@@ -651,15 +898,16 @@
   }
 
   function setZoom(nextZoom) {
-    // Allow 4.0x on native hardware zoom, cap digital zoom at 2.5x so quality never breaks
-    const maxZoom = camera.hardwareZoom ? 4.0 : 2.5;
-    camera.zoomFactor = Math.max(1.0, Math.min(maxZoom, nextZoom));
+    const minZoom = camera.hardwareZoom ? Math.max(0.5, camera.minZoom) : 1.0;
+    const maxZoom = camera.hardwareZoom ? Math.min(4.0, camera.maxZoom) : 2.5;
+    camera.zoomFactor = Math.max(minZoom, Math.min(maxZoom, nextZoom));
     if (camera.stream && camera.hardwareZoom) {
       const track = camera.stream.getVideoTracks()[0];
       const caps = track && track.getCapabilities ? track.getCapabilities() : null;
       if (caps && caps.zoom) {
+        const hwMin = typeof caps.zoom.min === "number" ? caps.zoom.min : 1.0;
         const hwMax = Math.min(caps.zoom.max || 4.0, 4.0);
-        const hwZoom = Math.max(caps.zoom.min || 1.0, Math.min(camera.zoomFactor, hwMax));
+        const hwZoom = Math.max(hwMin, Math.min(camera.zoomFactor, hwMax));
         track.applyConstraints({ advanced: [{ zoom: hwZoom }] }).catch(() => { });
       }
     }
@@ -691,8 +939,8 @@
     if (camera.isRecording || format === currentFormat) return;
     haptic(6);
     currentFormat = format;
-    formatButtons.forEach((b) => b.classList.toggle("active", b.dataset.format === format));
     updateFormatFrameLayout();
+    syncAllControlUI();
   }
 
   function setMode(mode) {
@@ -708,11 +956,12 @@
     updateFormatFrameLayout();
   }
 
-  // Native-resolution signature photo processing matched EXACTLY to the selected format
+  // Native-resolution signature photo processing matched EXACTLY to the selected format & resolution setting
   async function renderSignaturePhoto(source, srcW, srcH) {
     let { outW, outH } = computeFormatOutput(srcW, srcH);
 
-    const maxDim = 1920;
+    const rs = resOptions[resIdx];
+    const maxDim = rs.maxDim;
     if (Math.max(outW, outH) > maxDim) {
       const s = maxDim / Math.max(outW, outH);
       outW = Math.round(outW * s);
@@ -728,12 +977,15 @@
         mirror: camera.facingMode === "user",
         zoom: camera.hardwareZoom ? 1.0 : camera.zoomFactor,
         exposureEV: camera.hwExposureRange ? 0.0 : camera.exposureEV,
+        nightBoost: nightOptions[nightIdx].boost,
+        styleIdx: styleOptions[styleIdx].idx,
+        filterIdx: filterOptions[filterIdx].idx,
         focusX: camera.focusX,
         focusY: 1.0 - camera.focusY,
-        focusStrength: camera.targetFocusStrength
+        focusStrength: Math.max(camera.targetFocusStrength, depthOptions[depthIdx].val)
       });
       if (ok) {
-        return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.86));
+        return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", rs.quality));
       }
     }
 
@@ -773,6 +1025,7 @@
         }
       }
 
+      closeControlSheet();
       haptic(15);
       shutterBlink.classList.remove("flash");
       void shutterBlink.offsetWidth;
@@ -812,6 +1065,11 @@
         };
         await addItemToGallery(item);
         saveMedia(item, true);
+
+        // If Live mode is toggled ON, also capture a genuine short 1.2s motion clip from the camera canvas
+        if (liveEnabled && previewEngine.supported && sensorCanvas.captureStream && typeof MediaRecorder !== "undefined") {
+          captureLiveMotionClip(item.thumbUrl);
+        }
       }
     } finally {
       if (shouldFlash) {
@@ -822,6 +1080,108 @@
       }
       camera.isCapturing = false;
     }
+  }
+
+  // Real 1.2s motion clip captured cleanly from the processed canvas when Live mode is ON
+  function captureLiveMotionClip(posterThumb) {
+    if (liveRecordingActive || camera.isRecording) return;
+    if (!recordCropCanvas) {
+      recordCropCanvas = document.createElement("canvas");
+      recordCropCtx = recordCropCanvas.getContext("2d");
+    }
+    drawCroppedRecordFrame();
+    let clipStream = null;
+    try {
+      clipStream = recordCropCanvas.captureStream(24);
+    } catch {
+      return;
+    }
+    const mimes = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp8", "video/webm"];
+    const mimeType = mimes.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+    const chunks = [];
+    let rec;
+    try {
+      rec = mimeType
+        ? new MediaRecorder(clipStream, { mimeType, videoBitsPerSecond: 2400000 })
+        : new MediaRecorder(clipStream);
+    } catch {
+      stopTracks(clipStream);
+      return;
+    }
+    liveRecordingActive = true;
+    rec.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+    rec.onstop = async () => {
+      liveRecordingActive = false;
+      stopTracks(clipStream);
+      if (chunks.length === 0) return;
+      const bType = rec.mimeType || mimeType || "video/mp4";
+      const ext = bType.includes("webm") ? "webm" : "mp4";
+      const blob = new Blob(chunks, { type: bType });
+      const url = URL.createObjectURL(blob);
+      await addItemToGallery({
+        id: `lv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: "video",
+        url,
+        blob,
+        thumbUrl: posterThumb || "",
+        ext,
+        mime: bType,
+        formatTag: `${formatTag()}_live`,
+        createdAt: Date.now()
+      });
+    };
+    rec.start(200);
+    setTimeout(() => {
+      if (rec.state !== "inactive") rec.stop();
+    }, 1200);
+  }
+
+  function cancelTimerCountdown() {
+    if (timerCountdownId) {
+      clearInterval(timerCountdownId);
+      timerCountdownId = null;
+    }
+    isCountingDown = false;
+    timerCountdown.classList.remove("visible");
+    timerCountdown.textContent = "";
+  }
+
+  function triggerShutterAction() {
+    if (isCountingDown) {
+      cancelTimerCountdown();
+      showToast("Timer cancelled");
+      return;
+    }
+    if (currentMode === "video") {
+      toggleRecording();
+      return;
+    }
+    const secs = timerOptions[timerIdx];
+    if (secs <= 0) {
+      capturePhoto();
+      return;
+    }
+    isCountingDown = true;
+    let remaining = secs;
+    const tick = () => {
+      haptic(8);
+      timerCountdown.textContent = String(remaining);
+      timerCountdown.classList.remove("visible");
+      void timerCountdown.offsetWidth;
+      timerCountdown.classList.add("visible");
+    };
+    tick();
+    timerCountdownId = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        cancelTimerCountdown();
+        capturePhoto();
+      } else {
+        tick();
+      }
+    }, 1000);
   }
 
   // Video recording with the exact same signature GPU pipeline
@@ -839,6 +1199,8 @@
       if (!camera.stream) return;
     }
 
+    if (camera.isRecording) return;
+    closeControlSheet();
     haptic(15);
     camera.recordedChunks = [];
 
@@ -1165,28 +1527,145 @@
     }
   }
 
-  // Event Listeners
-  flashBtn.addEventListener("click", () => {
+  // Unified Control Actions (shared between top row & Liquid Glass control sheet)
+  function cycleFlash() {
     if (camera.isRecording) return;
     haptic(6);
     flashIdx = (flashIdx + 1) % flashModes.length;
-    const mode = flashModes[flashIdx];
-    flashBtn.classList.toggle("is-on", mode === "on");
-    flashBtn.classList.toggle("is-off", mode === "off");
-    flashSlash.setAttribute("opacity", mode === "off" ? "1" : "0");
-    flashBadge.textContent = mode.toUpperCase();
-    flashBadge.classList.add("visible");
-    clearTimeout(badgeTimeout);
-    badgeTimeout = setTimeout(() => flashBadge.classList.remove("visible"), 1100);
+    syncAllControlUI();
+    showToast(`Flash: ${flashModes[flashIdx].toUpperCase()}`);
+  }
+
+  function toggleLive() {
+    if (camera.isRecording) return;
+    haptic(6);
+    liveEnabled = !liveEnabled;
+    syncAllControlUI();
+    showToast(liveEnabled ? "Live clip capture ON (1.2s)" : "Live capture OFF");
+  }
+
+  function toggleAspect() {
+    if (camera.isRecording) return;
+    setFormat(currentFormat === "square" ? "cinema" : "square");
+    showToast(currentFormat === "cinema" ? "Aspect: CINE 2.39:1" : "Aspect: Square 1:1");
+  }
+
+  function cycleTimer() {
+    if (camera.isRecording) return;
+    haptic(6);
+    timerIdx = (timerIdx + 1) % timerOptions.length;
+    syncAllControlUI();
+    const s = timerOptions[timerIdx];
+    showToast(s > 0 ? `Timer: ${s}s` : "Timer: Off");
+  }
+
+  function openExposureControl() {
+    if (camera.isRecording) return;
+    haptic(6);
+    closeControlSheet();
+    const rect = viewfinder.getBoundingClientRect();
+    triggerTapToFocus(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5, camera.aeafLocked);
+    focusControl.classList.add("adjusting");
+  }
+
+  function cycleStyles() {
+    if (camera.isRecording) return;
+    haptic(6);
+    styleIdx = (styleIdx + 1) % styleOptions.length;
+    syncAllControlUI();
+    showToast(styleOptions[styleIdx].toast);
+  }
+
+  function cycleFilter() {
+    if (camera.isRecording) return;
+    haptic(6);
+    filterIdx = (filterIdx + 1) % filterOptions.length;
+    syncAllControlUI();
+    showToast(filterOptions[filterIdx].toast);
+  }
+
+  function cycleDepth() {
+    if (camera.isRecording) return;
+    haptic(6);
+    depthIdx = (depthIdx + 1) % depthOptions.length;
+    syncAllControlUI();
+    showToast(depthOptions[depthIdx].toast);
+  }
+
+  function cycleNightMode() {
+    if (camera.isRecording) return;
+    haptic(6);
+    nightIdx = (nightIdx + 1) % nightOptions.length;
+    syncAllControlUI();
+    showToast(nightOptions[nightIdx].toast);
+  }
+
+  function cycleResolution() {
+    if (camera.isRecording) return;
+    haptic(6);
+    resIdx = (resIdx + 1) % resOptions.length;
+    syncAllControlUI();
+    showToast(resOptions[resIdx].toast);
+  }
+
+  // Event Listeners
+  flashBtn.addEventListener("click", cycleFlash);
+  liveBtn.addEventListener("click", toggleLive);
+  nightBtn.addEventListener("click", cycleNightMode);
+  resBtn.addEventListener("click", cycleResolution);
+  depthQuickBtn.addEventListener("click", cycleDepth);
+  menuGridBtn.addEventListener("click", () => {
+    if (sheetOpen) closeControlSheet();
+    else openControlSheet();
   });
+  sheetBackdrop.addEventListener("click", closeControlSheet);
+
+  sheetFlashBtn.addEventListener("click", cycleFlash);
+  sheetLiveBtn.addEventListener("click", toggleLive);
+  sheetAspectBtn.addEventListener("click", toggleAspect);
+  sheetTimerBtn.addEventListener("click", cycleTimer);
+  sheetExposureBtn.addEventListener("click", openExposureControl);
+  sheetStylesBtn.addEventListener("click", cycleStyles);
+  sheetFilterBtn.addEventListener("click", cycleFilter);
+  sheetDepthBtn.addEventListener("click", cycleDepth);
+  sheetNightBtn.addEventListener("click", cycleNightMode);
+  sheetResBtn.addEventListener("click", cycleResolution);
+
+  // Interactive swipe-down dismiss for the Liquid Glass Control Sheet
+  let sheetDragStartY = 0;
+  let sheetDragDeltaY = 0;
+  let sheetDragging = false;
+  sheetGrabber.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    sheetDragging = true;
+    sheetDragStartY = e.touches[0].clientY;
+    sheetDragDeltaY = 0;
+    controlSheet.classList.add("is-dragging");
+  }, { passive: true });
+  sheetGrabber.addEventListener("touchmove", (e) => {
+    if (!sheetDragging || e.touches.length !== 1) return;
+    sheetDragDeltaY = Math.max(0, e.touches[0].clientY - sheetDragStartY);
+    controlSheet.style.transform = `translateY(${sheetDragDeltaY}px)`;
+  }, { passive: true });
+  sheetGrabber.addEventListener("touchend", () => {
+    if (!sheetDragging) return;
+    sheetDragging = false;
+    controlSheet.classList.remove("is-dragging");
+    if (sheetDragDeltaY > 90) {
+      closeControlSheet();
+    } else {
+      controlSheet.style.transform = "";
+    }
+  }, { passive: true });
 
   micBtn.addEventListener("click", () => {
     if (camera.isRecording || currentMode !== "video") return;
     haptic(6);
     micEnabled = !micEnabled;
-    micBtn.classList.toggle("is-on", micEnabled);
+    micBtn.classList.toggle("is-yellow", micEnabled);
     micBtn.classList.toggle("is-off", !micEnabled);
     micSlash.setAttribute("opacity", micEnabled ? "0" : "1");
+    showToast(micEnabled ? "Mic ON for video" : "Mic OFF (music preserved)");
   });
 
   switchBtn.addEventListener("click", () => {
@@ -1201,10 +1680,6 @@
     initCamera();
   });
 
-  formatButtons.forEach((btn) => {
-    btn.addEventListener("click", () => setFormat(btn.dataset.format));
-  });
-
   zoomPills.forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1217,13 +1692,7 @@
     btn.addEventListener("click", () => setMode(btn.dataset.mode));
   });
 
-  shutterBtn.addEventListener("click", () => {
-    if (currentMode === "video") {
-      toggleRecording();
-    } else {
-      capturePhoto();
-    }
-  });
+  shutterBtn.addEventListener("click", triggerShutterAction);
 
   // Explicit exposure reset (never auto-resets after capture)
   evResetPill.addEventListener("click", (e) => {
@@ -1557,6 +2026,10 @@
 
   // Keyboard navigation
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sheetOpen) {
+      closeControlSheet();
+      return;
+    }
     if (previewModal.hidden) return;
     if (e.key === "Escape") {
       closePhotoViewer();
@@ -1611,6 +2084,8 @@
   // Instant Launch — opens directly to full-bleed PHOTO mode
   timerWrap.classList.add("hidden-mode");
   micBtn.classList.add("hidden-mode");
+  syncAllControlUI();
+  updateZoomPillOptions();
   updateExposureVisuals();
   updateFormatFrameLayout();
   requestAnimationFrame(syncSlidingThumbs);

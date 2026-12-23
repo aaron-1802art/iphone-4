@@ -19,34 +19,61 @@
 <body>
   <main class="viewport-bg">
     <section class="iphone4-stage" id="stage" aria-label="CAMERA 01">
-      <!-- Top Bar (centered minimal icon cluster matching reference) -->
+      <!-- Top Bar (borderless centered icon row matching iOS 26 Camera reference) -->
       <header class="top-bar">
-        <div class="top-center-cluster" id="topCluster">
-          <button class="icon-btn flash-btn" id="flashBtn" aria-label="Flash mode" type="button">
-            <svg class="flash-svg" viewBox="0 0 18 24" aria-hidden="true">
-              <path d="M11.2 1.2L2.8 13h6.1l-2.4 9.8L15.4 10.6H9.3L11.2 1.2z" fill="currentColor" />
-              <line id="flashSlash" x1="2" y1="3" x2="16" y2="21" stroke="currentColor" stroke-width="1.8"
+        <div class="top-icon-row" id="topCluster">
+          <!-- Flash -->
+          <button class="top-icon-btn" id="flashBtn" aria-label="Flash mode" type="button">
+            <svg class="top-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13.5 2L5 13.5h6l-1.5 8.5L19 10.5h-6L13.5 2z" fill="currentColor" />
+              <line id="flashSlash" x1="3.5" y1="3.5" x2="20.5" y2="20.5" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" opacity="0" />
             </svg>
-            <span class="flash-badge" id="flashBadge">AUTO</span>
+            <span class="top-mini-badge" id="flashMiniBadge">A</span>
           </button>
 
-          <button class="icon-btn mic-btn is-off" id="micBtn" aria-label="Toggle video microphone" type="button">
-            <svg class="mic-svg" viewBox="0 0 18 24" aria-hidden="true">
-              <rect x="6" y="2" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.5" />
-              <path d="M3.5 10.5a5.5 5.5 0 0 0 11 0" fill="none" stroke="currentColor" stroke-width="1.5"
-                stroke-linecap="round" />
-              <line x1="9" y1="16" x2="9" y2="21" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-              <line id="micSlash" x1="2.5" y1="3.5" x2="15.5" y2="20.5" stroke="currentColor" stroke-width="1.6"
+          <!-- Live -->
+          <button class="top-icon-btn is-off" id="liveBtn" aria-label="Live motion capture" type="button">
+            <svg class="top-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.35"
+                stroke-dasharray="1.6 2.1" />
+              <circle cx="12" cy="12" r="6.1" fill="none" stroke="currentColor" stroke-width="1.5" />
+              <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.5" />
+              <line id="liveSlash" x1="3.5" y1="3.5" x2="20.5" y2="20.5" stroke="currentColor" stroke-width="1.9"
                 stroke-linecap="round" opacity="1" />
             </svg>
           </button>
 
-          <div class="format-strip" id="formatStrip" role="tablist" aria-label="Aspect ratio format">
-            <span class="format-thumb" id="formatThumb" aria-hidden="true"></span>
-            <button class="format-btn active" data-format="square" type="button">1:1</button>
-            <button class="format-btn" data-format="cinema" type="button">CINE</button>
-          </div>
+          <!-- Night Mode -->
+          <button class="top-icon-btn" id="nightBtn" aria-label="Night mode" type="button">
+            <svg class="top-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15.4 14.8a6.8 6.8 0 0 1-6.2-9.6A7.5 7.5 0 1 0 18.8 14a6.7 6.7 0 0 1-3.4.8z"
+                fill="currentColor" />
+              <text id="nightAutoMark" x="15.8" y="10.2" font-size="7.6" font-weight="700"
+                fill="currentColor" text-anchor="middle">A</text>
+              <line id="nightSlash" x1="3.5" y1="3.5" x2="20.5" y2="20.5" stroke="currentColor" stroke-width="1.9"
+                stroke-linecap="round" opacity="0" />
+            </svg>
+          </button>
+
+          <!-- Video Mic (shown only in VIDEO mode, off by default to preserve music) -->
+          <button class="top-icon-btn mic-btn is-off hidden-mode" id="micBtn" aria-label="Toggle video microphone"
+            type="button">
+            <svg class="top-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="10.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.7" />
+              <path d="M6.5 11.5a5.5 5.5 0 0 0 11 0" fill="none" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" />
+              <line x1="12" y1="17" x2="12" y2="21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              <line id="micSlash" x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="1.9"
+                stroke-linecap="round" opacity="1" />
+            </svg>
+          </button>
+
+          <!-- JPEG / Resolution badge -->
+          <button class="top-res-btn" id="resBtn" aria-label="Resolution format" type="button">
+            <span class="res-top" id="topResLabel">JPEG</span>
+            <span class="res-sub" id="topResSub">48</span>
+          </button>
         </div>
 
         <div class="timer-wrap" id="timerWrap">
@@ -55,7 +82,7 @@
         </div>
       </header>
 
-      <!-- Full-bleed live camera feed (zero black strips) -->
+      <!-- Full-bleed live camera feed (zero solid black bars) -->
       <div class="viewfinder" id="viewfinder">
         <div class="format-frame" id="formatFrame">
           <video id="cameraVideo" autoplay playsinline muted></video>
@@ -65,10 +92,36 @@
         <!-- Translucent real-time crop veils framing exact 1:1 or 2.39:1 capture zone -->
         <div class="crop-veil crop-veil-top" id="cropVeilTop" aria-hidden="true"></div>
         <div class="crop-veil crop-veil-bottom" id="cropVeilBottom" aria-hidden="true"></div>
-        <div class="crop-outline" id="cropOutline" aria-hidden="true"></div>
+
+        <!-- Active capture frame with Rule-of-Thirds Grid & Live Horizon Level -->
+        <div class="crop-outline" id="cropOutline" aria-hidden="true">
+          <div class="rule-grid" id="ruleGrid">
+            <span class="grid-line grid-v grid-v1"></span>
+            <span class="grid-line grid-v grid-v2"></span>
+            <span class="grid-line grid-h grid-h1"></span>
+            <span class="grid-line grid-h grid-h2"></span>
+          </div>
+
+          <div class="horizon-level" id="horizonLevel">
+            <span class="level-tick level-tick-l"></span>
+            <span class="level-bar" id="levelBar"></span>
+            <span class="level-tick level-tick-r"></span>
+          </div>
+
+          <!-- Zoom pills nestled inside the bottom-center of the active frame -->
+          <div class="zoom-pills" id="zoomPills" role="group" aria-label="Zoom level">
+            <button class="zoom-pill" id="zoomBtn0" data-zoom="1" type="button">1x</button>
+            <button class="zoom-pill active" id="zoomBtn1" data-zoom="1.5" type="button">1.5x</button>
+            <button class="zoom-pill" id="zoomBtn2" data-zoom="2" type="button">2</button>
+          </div>
+        </div>
 
         <div class="shutter-blink" id="shutterBlink"></div>
         <div class="screen-flash" id="screenFlash"></div>
+
+        <!-- Self-timer countdown -->
+        <div class="timer-countdown" id="timerCountdown" aria-live="assertive"></div>
+
         <!-- Tap-to-focus yellow square + vertical sun exposure control -->
         <div class="focus-control" id="focusControl" aria-hidden="true">
           <div class="focus-square" id="focusSquare">
@@ -101,11 +154,6 @@
 
         <div class="aeaf-lock-pill hidden" id="aeafLockPill" role="status">AE/AF LOCK</div>
         <button class="ev-reset-pill hidden" id="evResetPill" type="button" aria-label="Reset exposure to 0 EV">0.0 EV</button>
-        <div class="zoom-pills" id="zoomPills" role="group" aria-label="Zoom level">
-          <button class="zoom-pill active" data-zoom="1" type="button">1x</button>
-          <button class="zoom-pill" data-zoom="1.5" type="button">1.5x</button>
-          <button class="zoom-pill" data-zoom="2" type="button">2x</button>
-        </div>
         <div class="zoom-badge" id="zoomBadge">1.0x</div>
 
         <div class="camera-status hidden" id="cameraStatus" role="status">
@@ -114,12 +162,32 @@
         </div>
       </div>
 
-      <!-- Bottom Floating Glass Dock -->
-      <footer class="bottom-bar">
+      <!-- Bottom Floating Liquid Glass Dock -->
+      <footer class="bottom-bar" id="bottomBar">
         <div class="shutter-row">
+          <!-- Left: f (Depth / selective focus button) -->
+          <button class="glass-circle-btn depth-quick-btn" id="depthQuickBtn" aria-label="Depth focus control"
+            type="button">
+            <span class="f-glyph">ƒ</span>
+          </button>
+
+          <!-- Center: Shutter button -->
           <button class="shutter-btn photo-mode" id="shutterBtn" aria-label="Shutter" type="button">
             <span class="shutter-ring"></span>
             <span class="shutter-inner" id="shutterInner"></span>
+          </button>
+
+          <!-- Right: 6-dot Liquid Glass Menu button -->
+          <button class="glass-circle-btn menu-grid-btn" id="menuGridBtn" aria-label="Camera controls menu"
+            aria-expanded="false" aria-controls="controlSheet" type="button">
+            <svg class="dots-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="6.5" cy="9.2" r="1.9" fill="currentColor" />
+              <circle cx="12" cy="9.2" r="1.9" fill="currentColor" />
+              <circle cx="17.5" cy="9.2" r="1.9" fill="currentColor" />
+              <circle cx="6.5" cy="14.8" r="1.9" fill="currentColor" />
+              <circle cx="12" cy="14.8" r="1.9" fill="currentColor" />
+              <circle cx="17.5" cy="14.8" r="1.9" fill="currentColor" />
+            </svg>
           </button>
         </div>
 
@@ -136,15 +204,155 @@
             </div>
           </div>
 
-          <button class="switch-circle-btn switch-btn" id="switchBtn" aria-label="Switch camera" type="button">
+          <button class="glass-circle-btn switch-circle-btn switch-btn" id="switchBtn" aria-label="Switch camera"
+            type="button">
             <svg class="switch-svg" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M17.6 8.2A6.5 6.5 0 0 0 6.2 9.4M6.4 15.8A6.5 6.5 0 0 0 17.8 14.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-              <polyline points="17.8,4.6 17.8,8.4 14,8.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
-              <polyline points="6.2,19.4 6.2,15.6 10,15.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M17.6 8.2A6.5 6.5 0 0 0 6.2 9.4M6.4 15.8A6.5 6.5 0 0 0 17.8 14.6" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+              <polyline points="17.8,4.6 17.8,8.4 14,8.4" fill="none" stroke="currentColor" stroke-width="1.9"
+                stroke-linecap="round" stroke-linejoin="round" />
+              <polyline points="6.2,19.4 6.2,15.6 10,15.6" fill="none" stroke="currentColor" stroke-width="1.9"
+                stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
         </div>
       </footer>
+
+      <!-- Tap-outside backdrop for Liquid Glass Control Sheet -->
+      <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+
+      <!-- iOS 26 Liquid Glass Control Sheet -->
+      <div class="control-sheet" id="controlSheet" role="dialog" aria-modal="true" aria-label="Camera controls" hidden>
+        <div class="sheet-grabber-wrap" id="sheetGrabber">
+          <span class="sheet-grabber" aria-hidden="true"></span>
+        </div>
+
+        <div class="sheet-grid">
+          <!-- Row 1: FLASH | LIVE | ASPECT -->
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn" id="sheetFlashBtn" type="button" aria-label="Flash">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M13.5 2L5 13.5h6l-1.5 8.5L19 10.5h-6L13.5 2z" fill="currentColor" />
+                <line id="sheetFlashSlash" x1="3.5" y1="3.5" x2="20.5" y2="20.5" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" opacity="0" />
+              </svg>
+            </button>
+            <span class="sheet-label" id="sheetFlashLabel">FLASH</span>
+          </div>
+
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn" id="sheetLiveBtn" type="button" aria-label="Live motion photo">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.35"
+                  stroke-dasharray="1.6 2.1" />
+                <circle cx="12" cy="12" r="6.1" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <line id="sheetLiveSlash" x1="3.5" y1="3.5" x2="20.5" y2="20.5" stroke="currentColor" stroke-width="1.9"
+                  stroke-linecap="round" opacity="1" />
+              </svg>
+            </button>
+            <span class="sheet-label" id="sheetLiveLabel">LIVE</span>
+          </div>
+
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn is-yellow" id="sheetAspectBtn" type="button" aria-label="Aspect ratio">
+              <svg viewBox="0 0 28 28" aria-hidden="true">
+                <path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M19 4h2.5A2.5 2.5 0 0 1 24 6.5V9M24 19v2.5a2.5 2.5 0 0 1-2.5 2.5H19M9 24H6.5A2.5 2.5 0 0 1 4 21.5V19"
+                  fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                <text id="sheetAspectText" x="14" y="17.2" font-size="8.6" font-weight="700"
+                  fill="currentColor" text-anchor="middle">1:1</text>
+              </svg>
+            </button>
+            <span class="sheet-label" id="sheetAspectLabel">ASPECT</span>
+          </div>
+
+          <!-- Row 2: TIMER | EXPOSURE | STYLES -->
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn" id="sheetTimerBtn" type="button" aria-label="Self timer">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+                <line x1="12" y1="13" x2="12" y2="8.8" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" />
+                <line x1="9.5" y1="3.2" x2="14.5" y2="3.2" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" />
+                <line id="sheetTimerSlash" x1="4" y1="5" x2="20" y2="21" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" opacity="1" />
+              </svg>
+            </button>
+            <span class="sheet-label" id="sheetTimerLabel">TIMER</span>
+          </div>
+
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn" id="sheetExposureBtn" type="button" aria-label="Exposure adjustment">
+              <span class="sheet-ev-glyph" id="sheetExposureGlyph">±</span>
+            </button>
+            <span class="sheet-label" id="sheetExposureLabel">EXPOSURE</span>
+          </div>
+
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn" id="sheetStylesBtn" type="button" aria-label="Photographic style">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9.5l5-4v13l-5-4z" fill="none" stroke="currentColor" stroke-width="1.65"
+                  stroke-linejoin="round" />
+                <path d="M12.5 6.8l3.6-2.3v15l-3.6-2.3" fill="none" stroke="currentColor" stroke-width="1.65"
+                  stroke-linejoin="round" />
+                <path d="M18.2 7.5L21 5.8v12.4l-2.8-1.7" fill="none" stroke="currentColor" stroke-width="1.65"
+                  stroke-linejoin="round" />
+              </svg>
+            </button>
+            <span class="sheet-label" id="sheetStylesLabel">STYLES</span>
+          </div>
+
+          <!-- Row 3: FILTER | DEPTH | NIGHT MODE -->
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn" id="sheetFilterBtn" type="button" aria-label="Optical filter">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="9.2" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <circle cx="9.2" cy="14" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.72" />
+                <circle cx="14.8" cy="14" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.72" />
+              </svg>
+            </button>
+            <span class="sheet-label" id="sheetFilterLabel">FILTER</span>
+          </div>
+
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn" id="sheetDepthBtn" type="button" aria-label="Depth focus">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <text x="12" y="17" font-size="18" font-style="italic" font-weight="400"
+                  fill="currentColor" text-anchor="middle">ƒ</text>
+                <line id="sheetDepthSlash" x1="5" y1="6" x2="19" y2="19" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" opacity="1" />
+              </svg>
+            </button>
+            <span class="sheet-label" id="sheetDepthLabel">DEPTH</span>
+          </div>
+
+          <div class="sheet-cell">
+            <button class="sheet-circle-btn" id="sheetNightBtn" type="button" aria-label="Night mode">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15.4 14.8a6.8 6.8 0 0 1-6.2-9.6A7.5 7.5 0 1 0 18.8 14a6.7 6.7 0 0 1-3.4.8z"
+                  fill="currentColor" />
+                <text id="sheetNightAutoMark" x="15.8" y="10.2" font-size="7.6" font-weight="700"
+                  fill="currentColor" text-anchor="middle">A</text>
+                <line id="sheetNightSlash" x1="3.5" y1="3.5" x2="20.5" y2="20.5" stroke="currentColor" stroke-width="1.9"
+                  stroke-linecap="round" opacity="0" />
+              </svg>
+            </button>
+            <span class="sheet-label" id="sheetNightLabel">NIGHT MODE</span>
+          </div>
+
+          <!-- Row 4: RESOLUTION centered -->
+          <div class="sheet-cell sheet-cell-center">
+            <button class="sheet-circle-btn" id="sheetResBtn" type="button" aria-label="Resolution">
+              <span class="sheet-res-stack">
+                <span class="sheet-res-top" id="sheetResTop">JPEG</span>
+                <span class="sheet-res-sub" id="sheetResSub">48</span>
+              </span>
+            </button>
+            <span class="sheet-label" id="sheetResLabel">RESOLUTION</span>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Fullscreen 3D Carousel Photo View (matches reference video) -->
@@ -162,13 +370,16 @@
         <div class="pv-right-icons">
           <a class="pv-icon-btn" id="downloadLink" download="camera01" aria-label="Save photo">
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path d="M12 3v12m0 0l-4-4m4 4l4-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+              <path d="M12 3v12m0 0l-4-4m4 4l4-4" fill="none" stroke="currentColor" stroke-width="1.9"
+                stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor"
+                stroke-width="1.9" stroke-linecap="round" />
             </svg>
           </a>
           <button class="pv-icon-btn" id="deleteMediaBtn" type="button" aria-label="Delete">
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path d="M4 7h16M9 7V4.8A1.8 1.8 0 0 1 10.8 3h2.4A1.8 1.8 0 0 1 15 4.8V7m3 0l-.8 12.2a2 2 0 0 1-2 1.8H8.8a2 2 0 0 1-2-1.8L6 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M4 7h16M9 7V4.8A1.8 1.8 0 0 1 10.8 3h2.4A1.8 1.8 0 0 1 15 4.8V7m3 0l-.8 12.2a2 2 0 0 1-2 1.8H8.8a2 2 0 0 1-2-1.8L6 7"
+                fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
               <line x1="10" y1="11" x2="10" y2="17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
               <line x1="14" y1="11" x2="14" y2="17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
             </svg>

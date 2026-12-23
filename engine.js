@@ -183,6 +183,9 @@
     uniform float u_zoom;
     uniform float u_flipY;
     uniform float u_exposureEV;
+    uniform float u_nightBoost;    // 0.0 = off, 0.5 = auto low-light assist, 1.0 = night mode on
+    uniform float u_styleIdx;      // 0 = CCD Signature, 1 = Warm Amber, 2 = Clean Natural
+    uniform float u_filterIdx;     // 0 = Off, 1 = Mono, 2 = Cool Dusk, 3 = Faded Film
     uniform vec2 u_stabOffset;
     uniform vec2 u_focusPoint;     // normalized (0..1) tapped focus point in screen UV
     uniform float u_focusStrength; // 0 = full frame natural, 1 = selective focus on tapped region
@@ -269,12 +272,21 @@
       float clarify = zoomSharp * 0.28 + inFocus * u_focusStrength * 0.22;
       col += (base - soft) * clarify;
 
-      // 3. Direct, clearly visible user exposure EV (-2.0 to +2.0 EV)
+      // 3. Direct, clearly visible user exposure EV (-2.0 to +2.0 EV) + Night Mode low-light boost
       float evMult = exp2(u_exposureEV * 1.15);
-      col *= evMult;
+      float nightGain = 1.0 + u_nightBoost * mix(0.08, 0.58, nightFactor);
+      col *= evMult * nightGain;
 
       // 4. Warm nostalgic early-2000s tungsten/amber camcorder balance (matches @STESHANDER)
-      col *= mix(vec3(1.05, 1.00, 0.90), vec3(1.12, 1.00, 0.80), nightFactor);
+      vec3 wbTarget = mix(vec3(1.05, 1.00, 0.90), vec3(1.12, 1.00, 0.80), nightFactor);
+      if (u_styleIdx > 0.5 && u_styleIdx < 1.5) {
+        // Style 1: Richer Golden Amber
+        wbTarget *= vec3(1.08, 1.01, 0.86);
+      } else if (u_styleIdx >= 1.5) {
+        // Style 2: Clean Natural (softer warmth, truer neutrals)
+        wbTarget = mix(vec3(1.0), wbTarget, 0.35);
+      }
+      col *= wbTarget;
 
       // 5. Lush creamy golden-amber bloom & halation around bright lamps & tree lights
       vec3 tightBloom = texture(u_bloomTex, v_uv).rgb;
@@ -344,7 +356,23 @@
       float n1 = hash(gUV + fract(u_time * 19.37) * 173.1) - 0.5;
       float n2 = hash(gUV * 1.37 + fract(u_time * 7.13) * 91.7 + 13.7) - 0.5;
       float grainMask = mix(0.90, 0.16, smoothstep(0.08, 0.78, gLum));
-      col += vec3((n1 * 0.65 + n2 * 0.35) * mix(0.014, 0.026, nightFactor) * grainMask);
+      float nightGrain = 1.0 - u_nightBoost * 0.25 * nightFactor;
+      col += vec3((n1 * 0.65 + n2 * 0.35) * mix(0.014, 0.026, nightFactor) * grainMask * nightGrain);
+
+      // 11b. Optional subtle optical filter mode (default 0.0 = off, untouched signature look)
+      if (u_filterIdx > 0.5 && u_filterIdx < 1.5) {
+        // Filter 1: Silver Mono B&W
+        float mono = dot(col, vec3(0.299, 0.587, 0.114));
+        mono = clamp((mono - 0.5) * 1.14 + 0.5, 0.0, 1.0);
+        col = vec3(mono) * vec3(1.01, 1.0, 0.98);
+      } else if (u_filterIdx >= 1.5 && u_filterIdx < 2.5) {
+        // Filter 2: Cool Dusk (blue-violet shadows, crisp highlights)
+        float fl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(col, col * vec3(0.92, 0.97, 1.14) + vec3(0.01, 0.015, 0.04) * (1.0 - fl), 0.72);
+      } else if (u_filterIdx >= 2.5) {
+        // Filter 3: Faded Vintage Film (gentle lifted matte shadows + warm tint)
+        col = col * 0.88 + vec3(0.055, 0.048, 0.038);
+      }
 
       // 12. Subtle optical camcorder vignette
       float vig = 1.0 - smoothstep(0.26, 0.98, dist2 * 1.65) * 0.22;
@@ -471,7 +499,8 @@
       this.uSig = this._cacheUniforms(this.sigProg, [
         "u_tex", "u_bloomTex", "u_wideBloomTex", "u_smearTex", "u_sceneTex",
         "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY",
-        "u_exposureEV", "u_stabOffset", "u_focusPoint", "u_focusStrength"
+        "u_exposureEV", "u_nightBoost", "u_styleIdx", "u_filterIdx",
+        "u_stabOffset", "u_focusPoint", "u_focusStrength"
       ]);
 
       this.posBright = gl.getAttribLocation(this.brightProg, "a_pos");
@@ -543,6 +572,9 @@
         mirror = false,
         zoom = 1.0,
         exposureEV = 0.0,
+        nightBoost = 0.0,
+        styleIdx = 0.0,
+        filterIdx = 0.0,
         stabX = 0.0,
         stabY = 0.0,
         focusX = 0.5,
@@ -652,6 +684,9 @@
       gl.uniform1f(this.uSig.u_zoom, zoom);
       gl.uniform1f(this.uSig.u_flipY, 1.0);
       gl.uniform1f(this.uSig.u_exposureEV, exposureEV);
+      gl.uniform1f(this.uSig.u_nightBoost, nightBoost);
+      gl.uniform1f(this.uSig.u_styleIdx, styleIdx);
+      gl.uniform1f(this.uSig.u_filterIdx, filterIdx);
       gl.uniform2f(this.uSig.u_stabOffset, stabX, stabY);
       gl.uniform2f(this.uSig.u_focusPoint, focusX, focusY);
       gl.uniform1f(this.uSig.u_focusStrength, focusStrength);
