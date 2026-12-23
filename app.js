@@ -279,7 +279,7 @@
   function setTorch(enabled) {
     const track = camera.stream && camera.stream.getVideoTracks()[0];
     if (!track || !track.getCapabilities || !track.getCapabilities().torch) return;
-    track.applyConstraints({ advanced: [{ torch: enabled }] }).catch(() => {});
+    track.applyConstraints({ advanced: [{ torch: enabled }] }).catch(() => { });
   }
 
   // Native camera focus & exposure metering (only calls constraints actually supported by track)
@@ -361,9 +361,11 @@
     const rect = viewfinder.getBoundingClientRect();
     const rawX = clientX - rect.left;
     const rawY = clientY - rect.top;
-    const margin = Math.max(40, rect.width * 0.12);
-    const clampedX = Math.min(Math.max(rawX, margin), rect.width - margin);
-    const clampedY = Math.min(Math.max(rawY, margin), rect.height - margin);
+    const marginX = Math.max(40, rect.width * 0.12);
+    // Keep vertical exposure track completely inside the viewfinder
+    const marginY = Math.max(66, rect.height * 0.22);
+    const clampedX = Math.min(Math.max(rawX, marginX), rect.width - marginX);
+    const clampedY = Math.min(Math.max(rawY, marginY), rect.height - marginY);
 
     focusControl.style.left = `${clampedX}px`;
     focusControl.style.top = `${clampedY}px`;
@@ -398,7 +400,7 @@
       if (caps && caps.zoom) {
         const hwMax = Math.min(caps.zoom.max || 4.0, 4.0);
         const hwZoom = Math.max(caps.zoom.min || 1.0, Math.min(camera.zoomFactor, hwMax));
-        track.applyConstraints({ advanced: [{ zoom: hwZoom }] }).catch(() => {});
+        track.applyConstraints({ advanced: [{ zoom: hwZoom }] }).catch(() => { });
       }
     }
     zoomBadge.textContent = `${camera.zoomFactor.toFixed(1)}x`;
@@ -832,22 +834,22 @@
     const dy = t.clientY - dragStartY;
     if (Math.hypot(dx, dy) > 8) didDragMove = true;
 
-    if (!dragAxisLocked && Math.hypot(dx, dy) > 10) {
-      if (Math.abs(dy) >= Math.abs(dx) && (focusActive || startedOnSun)) {
+    if (!dragAxisLocked && Math.hypot(dx, dy) > 6) {
+      if ((startedOnSun || (focusActive && Math.abs(dy) >= Math.abs(dx) * 0.65)) && Math.abs(dy) > 6) {
         dragAxisLocked = "v";
         isDraggingExposure = true;
         clearTimeout(focusDimTimeout);
         clearTimeout(focusHideTimeout);
         focusControl.classList.remove("dimmed");
         focusControl.classList.add("adjusting");
-      } else if (Math.abs(dx) > Math.abs(dy) && !camera.isRecording) {
+      } else if (Math.abs(dx) > Math.abs(dy) * 1.4 && !camera.isRecording && !startedOnSun) {
         dragAxisLocked = "h";
       }
     }
 
     if (dragAxisLocked === "v" && isDraggingExposure) {
       e.preventDefault(); // Prevent Safari scroll/bounce while dragging exposure
-      const sensitivity = Math.max(120, viewfinder.getBoundingClientRect().height * 0.42);
+      const sensitivity = Math.max(110, viewfinder.getBoundingClientRect().height * 0.38);
       const deltaEV = (-dy / sensitivity) * 4.0; // drag up = brighter (+EV), down = darker (-EV)
       applyExposureEV(dragStartEV + deltaEV);
     }
@@ -860,9 +862,6 @@
       isDraggingExposure = false;
       focusControl.classList.remove("adjusting");
       if (focusActive) scheduleFocusDismiss();
-      if (!didDragMove && startedOnSun) {
-        resetExposure();
-      }
       activeTouchId = null;
       dragAxisLocked = null;
       startedOnSun = false;
@@ -948,7 +947,6 @@
       isDraggingExposure = false;
       focusControl.classList.remove("adjusting");
       if (focusActive) scheduleFocusDismiss();
-      if (!didDragMove && startedOnSun) resetExposure();
       startedOnSun = false;
       return;
     }

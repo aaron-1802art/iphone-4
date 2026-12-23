@@ -342,14 +342,19 @@ body {
   left: 50%;
   width: 0.34cqw;
   transform: translateX(-50%);
-  background: rgba(255, 214, 10, 0.82);
+  background: rgba(255, 214, 10, 0.48);
   border-radius: 1cqw;
   opacity: 0;
-  transition: opacity 0.16s ease;
+  transition: opacity 0.16s ease, background 0.16s ease;
+}
+
+.focus-control.active .exposure-line {
+  opacity: 1;
 }
 
 .focus-control.adjusting .exposure-line {
   opacity: 1;
+  background: rgba(255, 214, 10, 0.92);
 }
 
 .exposure-line-top {
@@ -363,16 +368,17 @@ body {
 .exposure-sun {
   position: absolute;
   left: 50%;
-  width: 5.8cqw;
-  height: 5.8cqw;
+  width: 11cqw;
+  height: 11cqw;
+  padding: 2.6cqw;
   transform: translate(-50%, -50%);
   background: transparent;
   border: none;
-  padding: 0;
   color: #ffd60a;
-  filter: drop-shadow(0 0 0.9cqw rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 0 0.9cqw rgba(0, 0, 0, 0.65));
   pointer-events: auto;
   cursor: ns-resize;
+  touch-action: none;
 }
 
 .exposure-sun svg {
