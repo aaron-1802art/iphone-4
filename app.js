@@ -45,15 +45,11 @@
   const previewModal = document.getElementById("previewModal");
   const previewImg = document.getElementById("previewImg");
   const previewVideo = document.getElementById("previewVideo");
-  const archiveCats = document.getElementById("archiveCats");
-  const archiveEmpty = document.getElementById("archiveEmpty");
-  const counterCurrent = document.getElementById("counterCurrent");
-  const counterTotal = document.getElementById("counterTotal");
+  const pvDate = document.getElementById("pvDate");
+  const pvCarouselWrap = document.getElementById("pvCarouselWrap");
   const galleryStage = document.getElementById("galleryStage");
   const galleryThumbs = document.getElementById("galleryThumbs");
   const deleteMediaBtn = document.getElementById("deleteMediaBtn");
-  const galleryPrevBtn = document.getElementById("galleryPrevBtn");
-  const galleryNextBtn = document.getElementById("galleryNextBtn");
   const downloadLink = document.getElementById("downloadLink");
   const closePreviewBtn = document.getElementById("closePreviewBtn");
   const saveToast = document.getElementById("saveToast");
@@ -97,8 +93,11 @@
   let currentMode = "photo";
   let currentFormat = "square"; // "square" (1:1) | "cinema" (2.39:1)
   let galleryItems = []; // newest first: [{ id, type, blob, url, thumbUrl, ext, mime, formatTag, createdAt }]
-  let activeCategory = "all";
   let galleryIndex = 0;
+  let carouselPos = 0; // continuous floating-point index for silky 3D cylinder scrubbing
+  let carouselDragging = false;
+  let carouselRaf = null;
+  let carouselCardEls = [];
   let toastTimeout = null;
   let stabX = 0;
   let stabY = 0;
@@ -931,100 +930,100 @@
     showToast(isIOS ? "Saved in app • Tap thumbnail to Save to Photos" : "Saved in app & downloaded");
   }
 
-  const ARCHIVE_CATEGORIES = [
-    { id: "all", label: "All", match: () => true },
-    { id: "photos", label: "Photos", match: (it) => it.type === "photo" },
-    { id: "videos", label: "Videos", match: (it) => it.type === "video" },
-    { id: "square", label: "Square", match: (it) => it.formatTag !== "cine" },
-    { id: "cine", label: "Cine", match: (it) => it.formatTag === "cine" }
-  ];
-
-  function getFilteredItems() {
-    const cat = ARCHIVE_CATEGORIES.find((c) => c.id === activeCategory) || ARCHIVE_CATEGORIES[0];
-    return galleryItems.filter(cat.match);
+  function formatArchiveDate(ts) {
+    const d = new Date(ts || Date.now());
+    const day = d.getDate();
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${day} ${months[d.getMonth()]}, ${d.getFullYear()}`;
   }
 
-  function pad2(n) {
-    return String(n).padStart(2, "0");
+  function layoutCarousel3D() {
+    const count = carouselCardEls.length;
+    if (count === 0) return;
+
+    for (let i = 0; i < count; i++) {
+      const card = carouselCardEls[i];
+      const delta = i - carouselPos;
+      const absD = Math.abs(delta);
+
+      if (absD > 3.1) {
+        card.style.opacity = "0";
+        card.style.pointerEvents = "none";
+        continue;
+      }
+
+      // 3D cylinder curve matching Pinterest_(3).mp4 reference
+      const x = delta * 82 - Math.sign(delta) * Math.min(absD, 2.5) * absD * 3.5;
+      const z = -absD * absD * 38;
+      const rotY = Math.max(-52, Math.min(52, -delta * 19));
+      const scale = Math.max(0.62, 1.0 - absD * 0.12);
+      const opacity = Math.max(0, Math.min(1, 1.0 - Math.max(0, absD - 0.6) * 0.44));
+
+      card.style.transform =
+        `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, 0px, ${z.toFixed(1)}px) rotateY(${rotY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+      card.style.opacity = opacity.toFixed(3);
+      card.style.zIndex = String(100 - Math.round(absD * 10));
+      card.style.pointerEvents = absD < 2.6 ? "auto" : "none";
+    }
   }
 
-  function renderArchiveCategories() {
-    archiveCats.innerHTML = "";
-    ARCHIVE_CATEGORIES.forEach((cat) => {
-      const count = galleryItems.filter(cat.match).length;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "archive-cat-btn" + (cat.id === activeCategory ? " active" : "");
-      btn.innerHTML = `<span>${cat.label}</span><span class="archive-cat-count">${count}</span>`;
-      btn.addEventListener("click", () => {
-        activeCategory = cat.id;
-        galleryIndex = 0;
-        renderGalleryModalItem();
-      });
-      archiveCats.appendChild(btn);
-    });
+  function animateCarouselTo(targetIdx) {
+    if (carouselRaf) cancelAnimationFrame(carouselRaf);
+    const step = () => {
+      if (carouselDragging) {
+        carouselRaf = null;
+        return;
+      }
+      const diff = targetIdx - carouselPos;
+      if (Math.abs(diff) < 0.008) {
+        carouselPos = targetIdx;
+        layoutCarousel3D();
+        carouselRaf = null;
+        return;
+      }
+      carouselPos += diff * 0.20;
+      layoutCarousel3D();
+      carouselRaf = requestAnimationFrame(step);
+    };
+    carouselRaf = requestAnimationFrame(step);
   }
 
-  function renderGalleryThumbs(items) {
+  function buildCarouselCards() {
     galleryThumbs.innerHTML = "";
-    items.forEach((it, idx) => {
+    carouselCardEls = [];
+    galleryItems.forEach((it, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "gallery-thumb-item" + (idx === galleryIndex ? " active" : "");
-      btn.setAttribute("aria-label", `View item ${idx + 1}`);
+      btn.className = "pv-card";
+      btn.setAttribute("aria-label", `Photo ${idx + 1}`);
       const img = document.createElement("img");
       img.src = it.thumbUrl || it.url;
       img.alt = "";
       btn.appendChild(img);
       btn.addEventListener("click", () => {
-        galleryIndex = idx;
-        renderGalleryModalItem();
+        if (Math.abs(carouselDragMoved) > 8) return;
+        if (idx !== galleryIndex) {
+          galleryIndex = idx;
+          renderHeroOnly();
+        }
+        animateCarouselTo(idx);
       });
       galleryThumbs.appendChild(btn);
-      if (idx === galleryIndex) {
-        requestAnimationFrame(() => btn.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }));
-      }
+      carouselCardEls.push(btn);
     });
+    layoutCarousel3D();
   }
 
-  function renderGalleryModalItem() {
+  function renderHeroOnly() {
     if (galleryItems.length === 0) {
       previewVideo.pause();
       previewModal.hidden = true;
       updateThumbnailFromGallery();
       return;
     }
-
-    renderArchiveCategories();
-    const items = getFilteredItems();
-
-    if (items.length === 0) {
-      previewVideo.pause();
-      previewImg.hidden = true;
-      previewVideo.hidden = true;
-      archiveEmpty.hidden = false;
-      galleryPrevBtn.hidden = true;
-      galleryNextBtn.hidden = true;
-      deleteMediaBtn.style.visibility = "hidden";
-      downloadLink.style.visibility = "hidden";
-      counterCurrent.textContent = "00";
-      counterTotal.textContent = "00";
-      galleryThumbs.innerHTML = "";
-      return;
-    }
-
-    archiveEmpty.hidden = true;
-    deleteMediaBtn.style.visibility = "visible";
-    downloadLink.style.visibility = "visible";
-
-    galleryIndex = Math.max(0, Math.min(galleryIndex, items.length - 1));
-    const item = items[galleryIndex];
+    galleryIndex = Math.max(0, Math.min(galleryIndex, galleryItems.length - 1));
+    const item = galleryItems[galleryIndex];
     const isPhoto = item.type === "photo";
-
-    counterCurrent.textContent = pad2(galleryIndex + 1);
-    counterTotal.textContent = pad2(items.length);
-    galleryPrevBtn.hidden = items.length <= 1 || galleryIndex === 0;
-    galleryNextBtn.hidden = items.length <= 1 || galleryIndex === items.length - 1;
 
     previewImg.hidden = !isPhoto;
     previewVideo.hidden = isPhoto;
@@ -1035,23 +1034,37 @@
       previewVideo.src = item.url;
       previewVideo.play().catch(() => {});
     }
+    pvDate.textContent = formatArchiveDate(item.createdAt);
     downloadLink.href = item.url;
     downloadLink.download = `camera01_${item.formatTag || formatTag()}_${item.createdAt || Date.now()}.${item.ext}`;
-    renderGalleryThumbs(items);
+  }
+
+  function renderGalleryModalItem() {
+    if (galleryItems.length === 0) {
+      previewVideo.pause();
+      previewModal.hidden = true;
+      updateThumbnailFromGallery();
+      return;
+    }
+    galleryIndex = Math.max(0, Math.min(galleryIndex, galleryItems.length - 1));
+    carouselPos = galleryIndex;
+    buildCarouselCards();
+    renderHeroOnly();
   }
 
   async function deleteCurrentGalleryItem() {
-    const items = getFilteredItems();
-    if (items.length === 0) return;
-    const item = items[galleryIndex];
+    if (galleryItems.length === 0) return;
+    const item = galleryItems[galleryIndex];
     const ok = window.confirm(`Delete this ${item.type}? This cannot be undone.`);
     if (!ok) return;
 
     haptic(10);
-    const globalIdx = galleryItems.findIndex((g) => g.id === item.id);
-    if (globalIdx >= 0) galleryItems.splice(globalIdx, 1);
+    galleryItems.splice(galleryIndex, 1);
     if (item.url) URL.revokeObjectURL(item.url);
     await dbDeleteItem(item.id);
+    if (galleryIndex >= galleryItems.length) {
+      galleryIndex = Math.max(0, galleryItems.length - 1);
+    }
     updateThumbnailFromGallery();
     renderGalleryModalItem();
   }
@@ -1371,25 +1384,10 @@
   thumbBtn.addEventListener("click", () => {
     if (camera.isRecording || galleryItems.length === 0) return;
     haptic(6);
-    activeCategory = "all";
     galleryIndex = 0;
+    carouselPos = 0;
     renderGalleryModalItem();
     previewModal.hidden = false;
-  });
-
-  galleryPrevBtn.addEventListener("click", () => {
-    if (galleryIndex > 0) {
-      galleryIndex -= 1;
-      renderGalleryModalItem();
-    }
-  });
-
-  galleryNextBtn.addEventListener("click", () => {
-    const items = getFilteredItems();
-    if (galleryIndex < items.length - 1) {
-      galleryIndex += 1;
-      renderGalleryModalItem();
-    }
   });
 
   deleteMediaBtn.addEventListener("click", () => {
@@ -1397,8 +1395,7 @@
   });
 
   downloadLink.addEventListener("click", (e) => {
-    const items = getFilteredItems();
-    const current = items[galleryIndex];
+    const current = galleryItems[galleryIndex];
     if (/iPad|iPhone|iPod/.test(navigator.userAgent) && current) {
       e.preventDefault();
       saveMedia(current, false);
@@ -1410,23 +1407,88 @@
     previewModal.hidden = true;
   });
 
-  // Keyboard navigation inside editorial Archive view
+  // 3D Carousel Drag / Scrub (touch + mouse)
+  let carouselStartX = 0;
+  let carouselStartPos = 0;
+  let carouselDragMoved = 0;
+
+  function beginCarouselDrag(x) {
+    if (carouselRaf) { cancelAnimationFrame(carouselRaf); carouselRaf = null; }
+    carouselDragging = true;
+    carouselStartX = x;
+    carouselStartPos = carouselPos;
+    carouselDragMoved = 0;
+  }
+
+  function moveCarouselDrag(x) {
+    if (!carouselDragging || galleryItems.length === 0) return;
+    const dx = x - carouselStartX;
+    carouselDragMoved = Math.abs(dx);
+    const raw = carouselStartPos - dx / 82;
+    carouselPos = Math.max(-0.35, Math.min(galleryItems.length - 0.65, raw));
+    layoutCarousel3D();
+    const nearest = Math.max(0, Math.min(galleryItems.length - 1, Math.round(carouselPos)));
+    if (nearest !== galleryIndex) {
+      galleryIndex = nearest;
+      renderHeroOnly();
+    }
+  }
+
+  function endCarouselDrag() {
+    if (!carouselDragging) return;
+    carouselDragging = false;
+    const target = Math.max(0, Math.min(galleryItems.length - 1, Math.round(carouselPos)));
+    galleryIndex = target;
+    renderHeroOnly();
+    animateCarouselTo(target);
+  }
+
+  pvCarouselWrap.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) beginCarouselDrag(e.touches[0].clientX);
+  }, { passive: true });
+  pvCarouselWrap.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 1) {
+      e.preventDefault();
+      moveCarouselDrag(e.touches[0].clientX);
+    }
+  }, { passive: false });
+  pvCarouselWrap.addEventListener("touchend", endCarouselDrag, { passive: true });
+  pvCarouselWrap.addEventListener("touchcancel", endCarouselDrag, { passive: true });
+
+  pvCarouselWrap.addEventListener("mousedown", (e) => beginCarouselDrag(e.clientX));
+  window.addEventListener("mousemove", (e) => { if (carouselDragging) moveCarouselDrag(e.clientX); });
+  window.addEventListener("mouseup", endCarouselDrag);
+
+  pvCarouselWrap.addEventListener("wheel", (e) => {
+    if (previewModal.hidden || galleryItems.length <= 1) return;
+    e.preventDefault();
+    const dir = (e.deltaX !== 0 ? e.deltaX : e.deltaY) > 0 ? 1 : -1;
+    const next = Math.max(0, Math.min(galleryItems.length - 1, galleryIndex + dir));
+    if (next !== galleryIndex) {
+      galleryIndex = next;
+      renderHeroOnly();
+      animateCarouselTo(next);
+    }
+  }, { passive: false });
+
+  // Keyboard navigation
   window.addEventListener("keydown", (e) => {
     if (previewModal.hidden) return;
-    const items = getFilteredItems();
     if (e.key === "Escape") {
       previewVideo.pause();
       previewModal.hidden = true;
-    } else if ((e.key === "ArrowRight" || e.key === "ArrowDown") && galleryIndex < items.length - 1) {
+    } else if (e.key === "ArrowRight" && galleryIndex < galleryItems.length - 1) {
       galleryIndex += 1;
-      renderGalleryModalItem();
-    } else if ((e.key === "ArrowLeft" || e.key === "ArrowUp") && galleryIndex > 0) {
+      renderHeroOnly();
+      animateCarouselTo(galleryIndex);
+    } else if (e.key === "ArrowLeft" && galleryIndex > 0) {
       galleryIndex -= 1;
-      renderGalleryModalItem();
+      renderHeroOnly();
+      animateCarouselTo(galleryIndex);
     }
   });
 
-  // Swipe left/right inside archive stage to browse saved items
+  // Swipe left/right on hero photo
   let galSwipeX = null;
   galleryStage.addEventListener("touchstart", (e) => {
     if (e.touches.length === 1) galSwipeX = e.touches[0].clientX;
@@ -1436,13 +1498,14 @@
     const dx = e.changedTouches[0].clientX - galSwipeX;
     galSwipeX = null;
     if (Math.abs(dx) < 42) return;
-    const items = getFilteredItems();
-    if (dx < 0 && galleryIndex < items.length - 1) {
+    if (dx < 0 && galleryIndex < galleryItems.length - 1) {
       galleryIndex += 1;
-      renderGalleryModalItem();
+      renderHeroOnly();
+      animateCarouselTo(galleryIndex);
     } else if (dx > 0 && galleryIndex > 0) {
       galleryIndex -= 1;
-      renderGalleryModalItem();
+      renderHeroOnly();
+      animateCarouselTo(galleryIndex);
     }
   }, { passive: true });
 
