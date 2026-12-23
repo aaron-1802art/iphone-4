@@ -45,6 +45,9 @@
   const previewImg = document.getElementById("previewImg");
   const previewVideo = document.getElementById("previewVideo");
   const previewCounter = document.getElementById("previewCounter");
+  const galleryTag = document.getElementById("galleryTag");
+  const galleryStage = document.getElementById("galleryStage");
+  const galleryThumbs = document.getElementById("galleryThumbs");
   const deleteMediaBtn = document.getElementById("deleteMediaBtn");
   const galleryPrevBtn = document.getElementById("galleryPrevBtn");
   const galleryNextBtn = document.getElementById("galleryNextBtn");
@@ -290,8 +293,8 @@
     const rect = formatFrame.getBoundingClientRect();
     const vfRect = viewfinder.getBoundingClientRect();
     const targetAspect = getFormatTargetAspect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    const maxW = window.innerWidth <= 600 ? 1440 : 1920;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxW = window.innerWidth <= 600 ? 1080 : 1280;
     const baseW = Math.min(maxW, Math.round((rect.width || vfRect.width) * dpr));
     let w = Math.max(480, Math.round(baseW * adaptiveScale));
     let h = Math.max(200, Math.round(w / targetAspect));
@@ -615,7 +618,7 @@
   async function renderSignaturePhoto(source, srcW, srcH) {
     let { outW, outH } = computeFormatOutput(srcW, srcH);
 
-    const maxDim = 3840;
+    const maxDim = 1920;
     if (Math.max(outW, outH) > maxDim) {
       const s = maxDim / Math.max(outW, outH);
       outW = Math.round(outW * s);
@@ -633,7 +636,7 @@
         exposureEV: camera.hwExposureRange ? 0.0 : camera.exposureEV
       });
       if (ok) {
-        return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.97));
+        return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.86));
       }
     }
 
@@ -769,8 +772,8 @@
     const mimeType = mimeTypes.find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
 
     const opts = mimeType
-      ? { mimeType, videoBitsPerSecond: 8000000 }
-      : { videoBitsPerSecond: 8000000 };
+      ? { mimeType, videoBitsPerSecond: 3800000 }
+      : { videoBitsPerSecond: 3800000 };
 
     try {
       camera.mediaRecorder = new MediaRecorder(recordStream, opts);
@@ -885,6 +888,31 @@
     showToast(isIOS ? "Saved in app • Tap thumbnail to Save to Photos" : "Saved in app & downloaded");
   }
 
+  function renderGalleryThumbs() {
+    if (galleryItems.length <= 1) {
+      galleryThumbs.hidden = true;
+      galleryThumbs.innerHTML = "";
+      return;
+    }
+    galleryThumbs.hidden = false;
+    galleryThumbs.innerHTML = "";
+    galleryItems.forEach((it, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "gallery-thumb-item" + (idx === galleryIndex ? " active" : "");
+      btn.setAttribute("aria-label", `View item ${idx + 1}`);
+      const img = document.createElement("img");
+      img.src = it.thumbUrl || it.url;
+      img.alt = "";
+      btn.appendChild(img);
+      btn.addEventListener("click", () => {
+        galleryIndex = idx;
+        renderGalleryModalItem();
+      });
+      galleryThumbs.appendChild(btn);
+    });
+  }
+
   function renderGalleryModalItem() {
     if (galleryItems.length === 0) {
       previewVideo.pause();
@@ -896,6 +924,8 @@
     const item = galleryItems[galleryIndex];
     const isPhoto = item.type === "photo";
     previewCounter.textContent = `${galleryIndex + 1} / ${galleryItems.length}`;
+    const fmtLabel = item.formatTag === "cine" ? "CINE" : "SQUARE";
+    galleryTag.textContent = isPhoto ? fmtLabel : `${fmtLabel} • VIDEO`;
     galleryPrevBtn.hidden = galleryItems.length <= 1 || galleryIndex === 0;
     galleryNextBtn.hidden = galleryItems.length <= 1 || galleryIndex === galleryItems.length - 1;
 
@@ -910,6 +940,7 @@
     }
     downloadLink.href = item.url;
     downloadLink.download = `camera01_${item.formatTag || formatTag()}_${item.createdAt || Date.now()}.${item.ext}`;
+    renderGalleryThumbs();
   }
 
   async function deleteCurrentGalleryItem() {
@@ -1252,6 +1283,33 @@
     previewVideo.pause();
     previewModal.hidden = true;
   });
+
+  // Tap dark backdrop outside the centered card to close gallery
+  previewModal.addEventListener("click", (e) => {
+    if (e.target === previewModal) {
+      previewVideo.pause();
+      previewModal.hidden = true;
+    }
+  });
+
+  // Swipe left/right inside gallery card to browse saved items
+  let galSwipeX = null;
+  galleryStage.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) galSwipeX = e.touches[0].clientX;
+  }, { passive: true });
+  galleryStage.addEventListener("touchend", (e) => {
+    if (galSwipeX === null || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - galSwipeX;
+    galSwipeX = null;
+    if (Math.abs(dx) < 42) return;
+    if (dx < 0 && galleryIndex < galleryItems.length - 1) {
+      galleryIndex += 1;
+      renderGalleryModalItem();
+    } else if (dx > 0 && galleryIndex > 0) {
+      galleryIndex -= 1;
+      renderGalleryModalItem();
+    }
+  }, { passive: true });
 
   // Camera & GPU Lifecycle Cleanup
   document.addEventListener("visibilitychange", () => {

@@ -441,84 +441,84 @@ body {
   opacity: 1;
 }
 
-/* iPhone 15 / mobile portrait proportions: clean safe-area fit without cramped controls */
+/* iPhone 15 / mobile portrait proportions: compact controls, generous viewfinder */
 @media (max-width: 520px) {
   .iphone4-stage {
     width: 100vw;
     height: 100dvh;
-    padding-top: max(env(safe-area-inset-top), 6px);
-    padding-bottom: max(env(safe-area-inset-bottom), 10px);
+    padding-top: max(env(safe-area-inset-top), 4px);
+    padding-bottom: max(env(safe-area-inset-bottom), 8px);
   }
 
   .top-bar {
-    height: 54px;
+    height: 46px;
     padding: 0 14px;
   }
 
   .bottom-bar {
-    height: 176px;
-    padding: 10px 20px 14px;
+    height: 138px;
+    padding: 8px 20px 10px;
     justify-content: space-between;
   }
 
   .format-strip {
-    margin-bottom: 4px;
-    gap: 10px;
+    margin-bottom: 2px;
+    gap: 8px;
   }
 
   .format-btn {
-    font-size: 11px;
-    padding: 4px 12px;
-    border-radius: 14px;
+    font-size: 10px;
+    padding: 3px 11px;
+    border-radius: 12px;
   }
 
   .mode-selector {
-    height: 26px;
+    height: 22px;
   }
 
   .mode-track {
-    gap: 28px;
+    gap: 24px;
   }
 
   .mode-item {
-    font-size: 12.5px;
+    font-size: 11px;
     letter-spacing: 0.08em;
   }
 
   .mode-dot {
-    width: 4px;
-    height: 4px;
+    width: 3.5px;
+    height: 3.5px;
   }
 
   .thumb-btn,
   .right-spacer {
-    width: 46px;
-    height: 46px;
+    width: 40px;
+    height: 40px;
     border-radius: 4px;
   }
 
   .shutter-btn {
-    width: 72px;
-    height: 72px;
+    width: 62px;
+    height: 62px;
   }
 
   .shutter-ring {
-    border-width: 3px;
+    border-width: 2.6px;
   }
 
   .shutter-inner {
-    width: 58px;
-    height: 58px;
+    width: 50px;
+    height: 50px;
   }
 
   .shutter-btn.recording .shutter-inner {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
   }
 
   .timer-text {
-    font-size: 17px;
+    font-size: 15.5px;
   }
 }
 
@@ -744,80 +744,124 @@ body {
   opacity: 1;
 }
 
-/* Minimal Media Preview Modal */
+/* Centered In-App Gallery Modal */
 .preview-modal {
   position: fixed;
   inset: 0;
-  background: #000;
-  z-index: 20;
+  background: rgba(0, 0, 0, 0.80);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  z-index: 25;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 14px;
 }
 
 .preview-modal[hidden] {
   display: none;
 }
 
-.preview-topbar {
+.gallery-card {
+  width: min(92vw, 430px);
+  max-height: 82dvh;
+  background: #0d0e12;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.gallery-header {
   height: 48px;
+  padding: 0 14px 0 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
-  background: rgba(0, 0, 0, 0.90);
-  gap: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
 }
 
-.preview-right-actions {
+.gallery-meta {
   display: inline-flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
 }
 
 .preview-counter {
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.06em;
-  color: rgba(234, 246, 255, 0.72);
-}
-
-.preview-action {
-  background: transparent;
-  border: none;
-  color: var(--cyan);
-  font-size: 14px;
   font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.88);
 }
 
-.preview-delete {
-  color: #ff453a;
+.gallery-tag {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.09);
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+
+.gallery-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .preview-body {
   flex: 1;
+  min-height: 240px;
+  max-height: 56dvh;
+  background: #050507;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   position: relative;
+  padding: 10px;
+}
+
+.preview-body img,
+.preview-body video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  object-fit: contain;
 }
 
 .gallery-nav {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 40px;
-  height: 56px;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 8px;
-  color: var(--cool-white);
-  font-size: 28px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-size: 20px;
   line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   z-index: 2;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .gallery-nav[hidden] {
@@ -826,6 +870,88 @@ body {
 
 .gallery-prev { left: 10px; }
 .gallery-next { right: 10px; }
+
+.gallery-thumbs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+
+.gallery-thumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.gallery-thumbs[hidden] {
+  display: none;
+}
+
+.gallery-thumb-item {
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: #17181c;
+  padding: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.gallery-thumb-item.active {
+  opacity: 1;
+  border-color: #ffffff;
+}
+
+.gallery-thumb-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gallery-footer {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.gallery-btn {
+  flex: 1;
+  height: 38px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.gallery-btn-save {
+  background: #ffffff;
+  color: #000000;
+  border: none;
+}
+
+.gallery-btn-delete {
+  background: rgba(255, 69, 58, 0.12);
+  color: #ff453a;
+  border: 1px solid rgba(255, 69, 58, 0.32);
+}
 
 .save-toast {
   position: fixed;
@@ -848,11 +974,4 @@ body {
 .save-toast.visible {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
-}
-
-.preview-body img,
-.preview-body video {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
 }

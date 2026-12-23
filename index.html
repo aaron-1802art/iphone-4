@@ -140,21 +140,30 @@
       </footer>
     </section>
 
-    <!-- In-App Gallery & Preview Modal -->
+    <!-- Centered In-App Gallery Modal -->
     <div class="preview-modal" id="previewModal" hidden>
-      <div class="preview-topbar">
-        <button class="preview-action preview-delete" id="deleteMediaBtn" type="button">Delete</button>
-        <span class="preview-counter" id="previewCounter">1 / 1</span>
-        <div class="preview-right-actions">
-          <a class="preview-action" id="downloadLink" download="camera01">Save</a>
-          <button class="preview-action" id="closePreviewBtn" type="button">Done</button>
+      <div class="gallery-card" id="galleryCard" role="dialog" aria-modal="true" aria-label="Saved media gallery">
+        <div class="gallery-header">
+          <div class="gallery-meta">
+            <span class="preview-counter" id="previewCounter">1 / 1</span>
+            <span class="gallery-tag" id="galleryTag">SQUARE</span>
+          </div>
+          <button class="gallery-close" id="closePreviewBtn" type="button" aria-label="Close gallery">✕</button>
         </div>
-      </div>
-      <div class="preview-body">
-        <button class="gallery-nav gallery-prev" id="galleryPrevBtn" type="button" aria-label="Previous item">‹</button>
-        <img id="previewImg" alt="Captured photo" hidden />
-        <video id="previewVideo" controls playsinline hidden></video>
-        <button class="gallery-nav gallery-next" id="galleryNextBtn" type="button" aria-label="Next item">›</button>
+
+        <div class="preview-body" id="galleryStage">
+          <button class="gallery-nav gallery-prev" id="galleryPrevBtn" type="button" aria-label="Previous item">‹</button>
+          <img id="previewImg" alt="Captured photo" hidden />
+          <video id="previewVideo" controls playsinline hidden></video>
+          <button class="gallery-nav gallery-next" id="galleryNextBtn" type="button" aria-label="Next item">›</button>
+        </div>
+
+        <div class="gallery-thumbs" id="galleryThumbs" hidden></div>
+
+        <div class="gallery-footer">
+          <button class="gallery-btn gallery-btn-delete" id="deleteMediaBtn" type="button">Delete</button>
+          <a class="gallery-btn gallery-btn-save" id="downloadLink" download="camera01">Save</a>
+        </div>
       </div>
     </div>
 
