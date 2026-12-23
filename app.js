@@ -11,11 +11,10 @@
   const videoEl = document.getElementById("cameraVideo");
   const sensorCanvas = document.getElementById("sensorCanvas");
   const viewfinder = document.getElementById("viewfinder");
+  const formatFrame = document.getElementById("formatFrame");
   const cameraStatus = document.getElementById("cameraStatus");
   const cameraStatusMsg = document.getElementById("cameraStatusMsg");
   const cameraRetryBtn = document.getElementById("cameraRetryBtn");
-  const topMask = document.getElementById("topMask");
-  const bottomMask = document.getElementById("bottomMask");
   const shutterBlink = document.getElementById("shutterBlink");
   const screenFlash = document.getElementById("screenFlash");
   const focusControl = document.getElementById("focusControl");
@@ -35,6 +34,7 @@
   const timerWrap = document.getElementById("timerWrap");
   const timerText = document.getElementById("timerText");
 
+  const formatButtons = Array.from(document.querySelectorAll(".format-btn"));
   const modeTrack = document.getElementById("modeTrack");
   const modeItems = Array.from(document.querySelectorAll(".mode-item"));
   const shutterBtn = document.getElementById("shutterBtn");
@@ -79,6 +79,7 @@
   let flashIdx = 0;
   let micEnabled = false;
   let currentMode = "video";
+  let currentFormat = "standard"; // "standard" (4:3 / full), "square" (1:1), "cinema" (2.39:1)
   let latestMedia = null;
   let focusDimTimeout = null;
   let focusHideTimeout = null;
@@ -125,15 +126,68 @@
     return photoEngine;
   }
 
-  // Adaptive preview resolution keeps the viewfinder sharp and smooth
-  function computePreviewSize() {
+  // Exact aspect ratio for each format (width / height)
+  function getFormatTargetAspect() {
+    if (currentFormat === "square") return 1.0;
+    if (currentFormat === "cinema") return 2.39;
     const rect = viewfinder.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 0.92;
+  }
+
+  // Compute exact cropped (outW, outH) inside (srcW, srcH) matching the chosen format
+  function computeFormatOutput(srcW, srcH) {
+    const targetAspect = getFormatTargetAspect();
+    const srcAspect = srcW / Math.max(srcH, 1);
+    let outW = srcW;
+    let outH = srcH;
+    if (srcAspect > targetAspect) {
+      outW = Math.round(srcH * targetAspect);
+    } else {
+      outH = Math.round(srcW / targetAspect);
+    }
+    // Keep even dimensions for H.264/MP4 video encoders
+    outW = Math.max(2, outW - (outW % 2));
+    outH = Math.max(2, outH - (outH % 2));
+    return { outW, outH };
+  }
+
+  // Resize the live #formatFrame so the viewfinder matches saved output pixel-for-pixel
+  function updateFormatFrameLayout() {
+    const vfRect = viewfinder.getBoundingClientRect();
+    if (vfRect.width <= 0 || vfRect.height <= 0) return;
+
+    if (currentFormat === "standard") {
+      formatFrame.style.width = "100%";
+      formatFrame.style.height = "100%";
+      return;
+    }
+
+    const targetAspect = getFormatTargetAspect();
+    const vfAspect = vfRect.width / vfRect.height;
+    let w = vfRect.width;
+    let h = vfRect.height;
+    if (targetAspect > vfAspect) {
+      h = vfRect.width / targetAspect;
+    } else {
+      w = vfRect.height * targetAspect;
+    }
+    formatFrame.style.width = `${Math.round(w)}px`;
+    formatFrame.style.height = `${Math.round(h)}px`;
+  }
+
+  // Adaptive preview resolution sized to EXACT format aspect ratio (so video saves zero black bars!)
+  function computePreviewSize() {
+    const rect = formatFrame.getBoundingClientRect();
+    const vfRect = viewfinder.getBoundingClientRect();
+    const targetAspect = getFormatTargetAspect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const maxW = window.innerWidth <= 600 ? 960 : 1280;
-    const baseW = Math.min(maxW, Math.round(rect.width * dpr));
-    const w = Math.max(480, Math.round(baseW * adaptiveScale));
-    const aspect = rect.height / Math.max(rect.width, 1);
-    const h = Math.max(480, Math.round(w * aspect));
+    const baseW = Math.min(maxW, Math.round((rect.width || vfRect.width) * dpr));
+    let w = Math.max(360, Math.round(baseW * adaptiveScale));
+    let h = Math.max(200, Math.round(w / targetAspect));
+    // Ensure even dimensions for clean MediaRecorder MP4/WebM encoding
+    w = w - (w % 2);
+    h = h - (h % 2);
     return { w, h };
   }
 
@@ -416,6 +470,26 @@
     modeTrack.style.transform = `translateX(${-offset}px)`;
   }
 
+  function setFormat(format) {
+    if (camera.isRecording || format === currentFormat) return;
+    haptic(6);
+    currentFormat = format;
+    formatButtons.forEach((b) => b.classList.toggle("active", b.dataset.format === format));
+    // Keep bottom SQUARE mode in sync with 1:1 format
+    if (format === "square" && currentMode !== "square" && currentMode !== "video") {
+      currentMode = "square";
+      modeItems.forEach((b) => b.classList.toggle("active", b.dataset.mode === currentMode));
+      centerActiveMode();
+      shutterBtn.classList.toggle("photo-mode", true);
+    } else if (format !== "square" && currentMode === "square") {
+      currentMode = "photo";
+      modeItems.forEach((b) => b.classList.toggle("active", b.dataset.mode === currentMode));
+      centerActiveMode();
+      shutterBtn.classList.toggle("photo-mode", true);
+    }
+    updateFormatFrameLayout();
+  }
+
   function setMode(mode) {
     if (camera.isRecording || mode === currentMode) return;
     haptic(6);
@@ -425,36 +499,27 @@
     shutterBtn.classList.toggle("photo-mode", mode !== "video");
     timerWrap.classList.toggle("hidden-mode", mode !== "video");
     micBtn.classList.toggle("hidden-mode", mode !== "video");
-    updateSquareMasks();
-  }
-
-  function updateSquareMasks() {
-    if (currentMode !== "square") {
-      topMask.style.height = "0px";
-      bottomMask.style.height = "0px";
-      return;
+    if (mode === "square") {
+      currentFormat = "square";
+      formatButtons.forEach((b) => b.classList.toggle("active", b.dataset.format === "square"));
+    } else if (mode === "photo" && currentFormat === "square") {
+      currentFormat = "standard";
+      formatButtons.forEach((b) => b.classList.toggle("active", b.dataset.format === "standard"));
     }
-    const vfRect = viewfinder.getBoundingClientRect();
-    const diff = Math.max(0, (vfRect.height - vfRect.width) / 2);
-    topMask.style.height = `${diff}px`;
-    bottomMask.style.height = `${diff}px`;
+    updateFormatFrameLayout();
   }
 
-  // Native-resolution signature photo processing (always uses the exact same pipeline as preview)
+  // Native-resolution signature photo processing matched EXACTLY to the selected format
   async function renderSignaturePhoto(source, srcW, srcH) {
-    let outW = srcW;
-    let outH = srcH;
-    if (currentMode === "square") {
-      const side = Math.min(srcW, srcH);
-      outW = side;
-      outH = side;
-    }
+    let { outW, outH } = computeFormatOutput(srcW, srcH);
 
     const maxDim = 2560;
     if (Math.max(outW, outH) > maxDim) {
       const s = maxDim / Math.max(outW, outH);
       outW = Math.round(outW * s);
       outH = Math.round(outH * s);
+      outW -= outW % 2;
+      outH -= outH % 2;
     }
 
     const eng = ensurePhotoEngine();
@@ -532,7 +597,7 @@
 
       if (blob) {
         const url = URL.createObjectURL(blob);
-        setLatestMedia({ type: "photo", url, blob, ext: "jpg", mime: "image/jpeg" }, url);
+        setLatestMedia({ type: "photo", url, blob, ext: "jpg", mime: "image/jpeg", formatTag: formatTag() }, url);
         saveMedia(latestMedia, true);
       }
     } finally {
@@ -638,7 +703,7 @@
         thumbUrl = tc.toDataURL("image/jpeg", 0.90);
       }
 
-      setLatestMedia({ type: "video", url, blob, ext, mime: blobType }, thumbUrl);
+      setLatestMedia({ type: "video", url, blob, ext, mime: blobType, formatTag: formatTag() }, thumbUrl);
       saveMedia(latestMedia, true);
     };
 
@@ -687,9 +752,16 @@
     if (thumbUrl) thumbImg.src = thumbUrl;
   }
 
+  function formatTag() {
+    if (currentFormat === "cinema") return "cine";
+    if (currentFormat === "square") return "1x1";
+    return "4x3";
+  }
+
   async function saveMedia(media, autoOnlyDesktop) {
     if (!media || !media.blob || !media.url) return;
-    const filename = `camera01_${Date.now()}.${media.ext}`;
+    const tag = media.formatTag || formatTag();
+    const filename = `camera01_${tag}_${Date.now()}.${media.ext}`;
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
 
     if (!autoOnlyDesktop && isIOS && navigator.canShare) {
@@ -748,6 +820,10 @@
   cameraRetryBtn.addEventListener("click", () => {
     haptic(6);
     initCamera();
+  });
+
+  formatButtons.forEach((btn) => {
+    btn.addEventListener("click", () => setFormat(btn.dataset.format));
   });
 
   modeItems.forEach((btn) => {
@@ -979,7 +1055,7 @@
       previewVideo.play().catch(() => { });
     }
     downloadLink.href = latestMedia.url;
-    downloadLink.download = `camera01_${Date.now()}.${latestMedia.ext}`;
+    downloadLink.download = `camera01_${latestMedia.formatTag || formatTag()}_${Date.now()}.${latestMedia.ext}`;
     previewModal.hidden = false;
   });
 
@@ -1008,11 +1084,12 @@
   window.addEventListener("beforeunload", disposeResources);
   window.addEventListener("resize", () => {
     centerActiveMode();
-    updateSquareMasks();
+    updateFormatFrameLayout();
   });
 
   // Instant Launch — One Camera. One Identity.
   updateExposureVisuals();
+  updateFormatFrameLayout();
   centerActiveMode();
   initCamera();
 })();

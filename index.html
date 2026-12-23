@@ -65,10 +65,10 @@
 
       <!-- Viewfinder -->
       <div class="viewfinder" id="viewfinder">
-        <video id="cameraVideo" autoplay playsinline muted></video>
-        <canvas id="sensorCanvas"></canvas>
-        <div class="square-mask top-mask" id="topMask"></div>
-        <div class="square-mask bottom-mask" id="bottomMask"></div>
+        <div class="format-frame" id="formatFrame">
+          <video id="cameraVideo" autoplay playsinline muted></video>
+          <canvas id="sensorCanvas"></canvas>
+        </div>
         <div class="shutter-blink" id="shutterBlink"></div>
         <div class="screen-flash" id="screenFlash"></div>
         <!-- Tap-to-focus yellow square + vertical sun exposure control -->
@@ -112,6 +112,12 @@
 
       <!-- Bottom Bar -->
       <footer class="bottom-bar">
+        <div class="format-strip" id="formatStrip" role="tablist" aria-label="Aspect ratio format">
+          <button class="format-btn active" data-format="standard" type="button">4:3</button>
+          <button class="format-btn" data-format="square" type="button">1:1</button>
+          <button class="format-btn" data-format="cinema" type="button">CINE</button>
+        </div>
+
         <div class="mode-selector" id="modeSelector" role="tablist" aria-label="Capture mode">
           <div class="mode-track" id="modeTrack">
             <button class="mode-item active" data-mode="video" type="button">VIDEO</button>

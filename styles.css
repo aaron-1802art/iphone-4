@@ -154,13 +154,22 @@ body {
 /* Viewfinder (~71.2% height) */
 .viewfinder {
   flex: 1;
-  background: var(--viewfinder-navy);
+  background: var(--bg-black);
   position: relative;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   touch-action: none;
+}
+
+.format-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--viewfinder-navy);
+  overflow: hidden;
+  transition: width 0.22s ease, height 0.22s ease;
 }
 
 #cameraVideo {
@@ -184,25 +193,6 @@ body {
   object-fit: cover;
   pointer-events: none;
   z-index: 1;
-}
-
-.square-mask {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 0;
-  background: var(--bg-black);
-  transition: height 0.22s ease;
-  z-index: 2;
-  pointer-events: none;
-}
-
-.top-mask {
-  top: 0;
-}
-
-.bottom-mask {
-  bottom: 0;
 }
 
 .shutter-blink {
@@ -487,16 +477,44 @@ body {
   flex-shrink: 0;
 }
 
-/* Bottom Bar (~19.8% height) */
+/* Bottom Bar (~22.5% height with discreet format strip) */
 .bottom-bar {
-  height: 19.8%;
+  height: 22.5%;
   background: var(--bg-black);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 1.5cqw 4.4cqw 2.2cqw;
+  padding: 1.4cqw 4.4cqw 2cqw;
   position: relative;
   z-index: 3;
+}
+
+.format-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.6cqw;
+  margin-bottom: 1.2cqw;
+  transition: opacity 0.2s ease;
+}
+
+.format-btn {
+  background: transparent;
+  border: 0.22cqw solid rgba(234, 246, 255, 0.20);
+  color: rgba(220, 240, 250, 0.70);
+  font-family: inherit;
+  font-size: 2.35cqw;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  padding: 0.55cqw 2.2cqw;
+  border-radius: 3cqw;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.format-btn.active {
+  color: var(--cyan);
+  border-color: rgba(100, 210, 255, 0.72);
+  background: rgba(100, 210, 255, 0.10);
 }
 
 .mode-selector {
@@ -634,6 +652,7 @@ body {
 .iphone4-stage.is-recording .flash-btn,
 .iphone4-stage.is-recording .mic-btn,
 .iphone4-stage.is-recording .switch-btn,
+.iphone4-stage.is-recording .format-strip,
 .iphone4-stage.is-recording .mode-selector,
 .iphone4-stage.is-recording .thumb-btn {
   opacity: 0;
