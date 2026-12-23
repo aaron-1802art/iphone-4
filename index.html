@@ -19,9 +19,9 @@
 <body>
   <main class="viewport-bg">
     <section class="iphone4-stage" id="stage" aria-label="CAMERA 01">
-      <!-- Top Bar -->
+      <!-- Top Bar (centered minimal icon cluster matching reference) -->
       <header class="top-bar">
-        <div class="top-left-group">
+        <div class="top-center-cluster" id="topCluster">
           <button class="icon-btn flash-btn" id="flashBtn" aria-label="Flash mode" type="button">
             <svg class="flash-svg" viewBox="0 0 18 24" aria-hidden="true">
               <path d="M11.2 1.2L2.8 13h6.1l-2.4 9.8L15.4 10.6H9.3L11.2 1.2z" fill="currentColor" />
@@ -41,28 +41,17 @@
                 stroke-linecap="round" opacity="1" />
             </svg>
           </button>
+
+          <div class="format-strip" id="formatStrip" role="tablist" aria-label="Aspect ratio format">
+            <button class="format-btn active" data-format="square" type="button">1:1</button>
+            <button class="format-btn" data-format="cinema" type="button">CINE</button>
+          </div>
         </div>
 
         <div class="timer-wrap" id="timerWrap">
           <span class="rec-dot" id="recDot" aria-hidden="true"></span>
           <time class="timer-text" id="timerText">00:00:00</time>
         </div>
-
-        <button class="icon-btn switch-btn" id="switchBtn" aria-label="Switch camera" type="button">
-          <svg class="switch-svg" viewBox="0 0 28 22" aria-hidden="true">
-            <path
-              d="M2.2 6.8A2.4 2.4 0 0 1 4.6 4.4H8l1.6-2.4h8.8L20 4.4h3.4a2.4 2.4 0 0 1 2.4 2.4v11.4a2.4 2.4 0 0 1-2.4 2.4H4.6a2.4 2.4 0 0 1-2.4-2.4V6.8z"
-              fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-            <path d="M9.6 11.2a4.6 4.6 0 0 1 7.8-1.6" fill="none" stroke="currentColor" stroke-width="1.4"
-              stroke-linecap="round" />
-            <polyline points="17.8,7.2 17.7,9.8 15.1,9.6" fill="none" stroke="currentColor" stroke-width="1.3"
-              stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M18.4 13.8a4.6 4.6 0 0 1-7.8 1.6" fill="none" stroke="currentColor" stroke-width="1.4"
-              stroke-linecap="round" />
-            <polyline points="10.2,17.8 10.3,15.2 12.9,15.4" fill="none" stroke="currentColor" stroke-width="1.3"
-              stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
       </header>
 
       <!-- Viewfinder -->
@@ -105,6 +94,11 @@
 
         <div class="aeaf-lock-pill hidden" id="aeafLockPill" role="status">AE/AF LOCK</div>
         <button class="ev-reset-pill hidden" id="evResetPill" type="button" aria-label="Reset exposure to 0 EV">0.0 EV</button>
+        <div class="zoom-pills" id="zoomPills" role="group" aria-label="Zoom level">
+          <button class="zoom-pill active" data-zoom="1" type="button">1x</button>
+          <button class="zoom-pill" data-zoom="1.5" type="button">1.5x</button>
+          <button class="zoom-pill" data-zoom="2" type="button">2x</button>
+        </div>
         <div class="zoom-badge" id="zoomBadge">1.0x</div>
 
         <div class="camera-status hidden" id="cameraStatus" role="status">
@@ -113,32 +107,34 @@
         </div>
       </div>
 
-      <!-- Bottom Bar -->
+      <!-- Bottom Bar (centered shutter + circular thumb / VIDEO-PHOTO capsule / circular flip) -->
       <footer class="bottom-bar">
-        <div class="format-strip" id="formatStrip" role="tablist" aria-label="Aspect ratio format">
-          <button class="format-btn active" data-format="square" type="button">SQUARE</button>
-          <button class="format-btn" data-format="cinema" type="button">CINE</button>
-        </div>
-
-        <div class="mode-selector" id="modeSelector" role="tablist" aria-label="Capture mode">
-          <div class="mode-track" id="modeTrack">
-            <button class="mode-item" data-mode="video" type="button">VIDEO</button>
-            <button class="mode-item active" data-mode="photo" type="button">PHOTO</button>
-          </div>
-          <span class="mode-dot" aria-hidden="true"></span>
-        </div>
-
-        <div class="controls-row">
-          <button class="thumb-btn" id="thumbBtn" aria-label="Open last capture" type="button">
-            <img id="thumbImg" alt="" />
-          </button>
-
+        <div class="shutter-row">
           <button class="shutter-btn photo-mode" id="shutterBtn" aria-label="Shutter" type="button">
             <span class="shutter-ring"></span>
             <span class="shutter-inner" id="shutterInner"></span>
           </button>
+        </div>
 
-          <div class="right-spacer" aria-hidden="true"></div>
+        <div class="controls-row">
+          <button class="thumb-btn" id="thumbBtn" aria-label="Open photo archive" type="button">
+            <img id="thumbImg" alt="" />
+          </button>
+
+          <div class="mode-selector" id="modeSelector" role="tablist" aria-label="Capture mode">
+            <div class="mode-capsule" id="modeTrack">
+              <button class="mode-item" data-mode="video" type="button">VIDEO</button>
+              <button class="mode-item active" data-mode="photo" type="button">PHOTO</button>
+            </div>
+          </div>
+
+          <button class="switch-circle-btn switch-btn" id="switchBtn" aria-label="Switch camera" type="button">
+            <svg class="switch-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M17.6 8.2A6.5 6.5 0 0 0 6.2 9.4M6.4 15.8A6.5 6.5 0 0 0 17.8 14.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+              <polyline points="17.8,4.6 17.8,8.4 14,8.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+              <polyline points="6.2,19.4 6.2,15.6 10,15.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
         </div>
       </footer>
     </section>

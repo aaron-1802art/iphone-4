@@ -24,6 +24,8 @@
   const exposureReadout = document.getElementById("exposureReadout");
   const aeafLockPill = document.getElementById("aeafLockPill");
   const evResetPill = document.getElementById("evResetPill");
+  const zoomPillsWrap = document.getElementById("zoomPills");
+  const zoomPills = Array.from(document.querySelectorAll(".zoom-pill"));
   const zoomBadge = document.getElementById("zoomBadge");
 
   const flashBtn = document.getElementById("flashBtn");
@@ -624,13 +626,18 @@
     zoomBadge.classList.add("visible");
     clearTimeout(zoomTimeout);
     zoomTimeout = setTimeout(() => zoomBadge.classList.remove("visible"), 1200);
+    syncZoomPills();
+  }
+
+  function syncZoomPills() {
+    zoomPills.forEach((btn) => {
+      const z = parseFloat(btn.dataset.zoom);
+      btn.classList.toggle("active", Math.abs(camera.zoomFactor - z) < 0.2);
+    });
   }
 
   function centerActiveMode() {
-    const activeBtn = modeItems.find((b) => b.dataset.mode === currentMode);
-    if (!activeBtn) return;
-    const offset = activeBtn.offsetLeft + activeBtn.offsetWidth / 2;
-    modeTrack.style.transform = `translateX(${-offset}px)`;
+    // VIDEO | PHOTO sits cleanly inside the fixed frosted capsule pill
   }
 
   function setFormat(format) {
@@ -1141,6 +1148,14 @@
     btn.addEventListener("click", () => setFormat(btn.dataset.format));
   });
 
+  zoomPills.forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      haptic(6);
+      setZoom(parseFloat(btn.dataset.zoom));
+    });
+  });
+
   modeItems.forEach((btn) => {
     btn.addEventListener("click", () => setMode(btn.dataset.mode));
   });
@@ -1175,7 +1190,7 @@
 
   viewfinder.addEventListener("touchstart", (e) => {
     lastTouchMs = Date.now();
-    if (cameraStatus.contains(e.target) || evResetPill.contains(e.target)) return;
+    if (cameraStatus.contains(e.target) || evResetPill.contains(e.target) || zoomPillsWrap.contains(e.target)) return;
 
     if (e.touches.length === 2) {
       clearTimeout(longPressTimeout);
@@ -1324,7 +1339,7 @@
   let mouseDown = false;
   viewfinder.addEventListener("mousedown", (e) => {
     if (Date.now() - lastTouchMs < 600) return;
-    if (e.button !== 0 || cameraStatus.contains(e.target) || evResetPill.contains(e.target)) return;
+    if (e.button !== 0 || cameraStatus.contains(e.target) || evResetPill.contains(e.target) || zoomPillsWrap.contains(e.target)) return;
     mouseDown = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
