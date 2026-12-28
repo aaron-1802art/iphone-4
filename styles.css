@@ -1215,11 +1215,12 @@ body {
 
 .cam-drawer-tile {
   flex: 1 1 0;
-  max-width: 112px;
+  max-width: 92px;
+  min-width: 68px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   border: none;
   background: transparent;
   color: #ffffff;
@@ -1230,8 +1231,8 @@ body {
 .cam-drawer-tile:active { transform: scale(0.90); }
 
 .cam-drawer-img {
-  width: 92px;
-  height: 74px;
+  width: 74px;
+  height: 58px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1262,6 +1263,38 @@ body {
   align-items: center;
   justify-content: center;
   gap: 12px;
+}
+
+.smear-control-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+
+.smear-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+}
+
+.smear-slider {
+  flex: 1;
+  accent-color: #d68fff;
+  cursor: pointer;
+}
+
+.smear-value {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .lens-orbs-group {

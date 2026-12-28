@@ -15,21 +15,21 @@
     "16:9": { label: "16:9", aspect: 16 / 9 }
   };
 
-  // Active Sony Cyber-shot DSC-W170 CCD default + flagship GRD R & FXN R
+  // 4 distinct camera profiles — every profile has its own dedicated icon asset
   const CAMERAS = [
     {
       id: "w170",
       camIdx: 0,
       name: "DSC-W170",
       shortName: "W170",
-      icon: "icons/cams/ofm-r.png",
+      icon: "icons/cams/w170.png",
       mode: "photo",
       defaultRatio: "4:3",
       defaultFocal: 28,
       defaultEV: 0,
       defaultWB: { temp: 5500, tint: 0 },
       supportsFXN: false,
-      description: "2008 Sony Cyber-shot DSC-W170 1/2.5\" CCD — vertical magenta-white smear on bright lights, cyan-white halo, circular ghost flares, cool-teal shadows, harsh clipped whites & dynamic night noise."
+      description: "2008 Sony Cyber-shot DSC-W170 1/2.5\" CCD — restrained point-gated magenta-white smear, cyan-white halo, ghost flares, cool-teal shadows & dynamic night noise."
     },
     {
       id: "grd-r",
@@ -41,7 +41,7 @@
       defaultRatio: "3:4",
       defaultFocal: 28,
       defaultEV: -2,
-      defaultWB: { temp: 5500, tint: -8 }, // Exact user reference screenshot: 5500K -8
+      defaultWB: { temp: 5500, tint: -8 },
       supportsFXN: false,
       description: "Moody street & night compact with deep darks, butter-gold bulb glow, rich ruby reds, crisp GR bite, and 5500K -8 warmth."
     },
@@ -55,9 +55,23 @@
       defaultRatio: "3:4",
       defaultFocal: 35,
       defaultEV: -2,
-      defaultWB: { temp: 5600, tint: -4 }, // Calibrated to @jayel.mnop olive-khaki café collage
+      defaultWB: { temp: 5600, tint: -4 },
       supportsFXN: true,
       description: "Earthy olive-khaki café rangefinder with muted forest greens, creamy bone whites, toasted woods, and FXN / FXN 2 sub-profiles."
+    },
+    {
+      id: "ofm-r",
+      camIdx: 3,
+      name: "OFM R",
+      shortName: "OFM R",
+      icon: "icons/cams/ofm-r.png",
+      mode: "photo",
+      defaultRatio: "7:5",
+      defaultFocal: 35,
+      defaultEV: -2,
+      defaultWB: { temp: 5600, tint: -2 },
+      supportsFXN: true,
+      description: "Classic SLR film look with medium-high S-curve, subtle highlight halation, warm-neutral mids, and FXN / FXN 2 sub-profiles."
     }
   ];
 

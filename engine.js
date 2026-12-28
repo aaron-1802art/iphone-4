@@ -1,15 +1,9 @@
 /* AM Cam — Sony Cyber-shot DSC-W170 CCD WebGL2 Engine
- * Multi-pass real-time pipeline matched to 2d9c66f1a2ea461186b1a2152f5ab1be.MP4 (@SANGADEEV_PH):
- *   Pass 1: BRIGHT_FRAG   — specular/highlight extraction (cyan-white bloom + lens ghost flares)
- *   Pass 2: SMEAR_FRAG    — 1D column CCD charge-leakage collector (threshold 0.88–0.95)
- *   Pass 3: BLUR_FRAG     — separable Gaussian tight (1/4) + wide (1/8) bloom
- *   Pass 4: COMPOSITE_FRAG — W170 CCD look:
- *       • Razor-thin vertical magenta/purple-white smear streaks locked to clipped light X coords
- *       • Soft wide cyan-blue & warm-white bloom + secondary circular ghost flare rings opposite center
- *       • 2008 1/2.5" CCD color: cool-teal shadows, neutral-warm skin protection, harsh clipped whites
- *       • Dynamic low-light luminance + subtle chroma noise in lifted noisy blacks
- *       • Sharp center / soft outer 15%, lateral red/cyan edge CA, gentle corner vignette
- *   Also supports optional OFM R / GRD R / FXN R profiles & identical preview/capture parity.
+ * Realistic, restrained point-source CCD smear + balanced 4-camera DSP:
+ *   0 = W170  (2008 1/2.5" CCD: point-gated attenuated vertical smear, cyan-white halo, circular ghost flares, cool-teal shadows, dynamic night noise)
+ *   1 = FXN R (Earthy olive-khaki café rangefinder @jayel.mnop, FXN / FXN 2 sub-profiles)
+ *   2 = GRD R (5500K -8 moody street & night compact, butter-gold bulbs, ruby reds, crisp GR bite)
+ *   3 = OFM R (Classic SLR film, medium-high S-curve, subtle halation, warm-neutral mids, FXN / FXN 2)
  */
 (() => {
   "use strict";
@@ -61,18 +55,19 @@
       ) * 0.25;
       c *= exp2(u_exposureEV * 0.85);
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      float threshold = 0.66;
-      float knee = 0.20;
+      float threshold = 0.70;
+      float knee = 0.18;
       float soft = clamp((lum - threshold + knee) / (2.0 * knee), 0.0, 1.0);
       soft = soft * soft * knee;
       float contrib = max(soft, lum - threshold) / max(lum, 0.0001);
-      outColor = vec4(min(c * contrib * 1.55, vec3(3.0)), lum);
+      outColor = vec4(min(c * contrib * 1.45, vec3(2.8)), lum);
     }
   `;
 
-  // Pass 2: Sony DSC-W170 1D Vertical CCD Charge-Leakage Collector (smearW x 1)
-  // Scans vertically down every X column for clipped point lights (0.88–0.95+)
-  const SMEAR_FRAG = `#version 300 es
+  // Pass 2: Compact Specular Point-Source Mask (1/4 res)
+  // STRICT compactness filter: passes ONLY small bright point sources (streetlamps, headlights, bulbs),
+  // REJECTS wide horizontal laptop bars, bright skies, Dock strips, and text rows!
+  const POINT_FRAG = `#version 300 es
     precision mediump float;
     in vec2 v_uv;
     uniform sampler2D u_tex;
@@ -98,35 +93,46 @@
       return clamp(r, 0.0, 1.0);
     }
 
-    void main() {
-      float evMult = exp2(u_exposureEV * 0.85);
-      float peakEnergy = 0.0;
-      float avgEnergy = 0.0;
-      vec3 tintSum = vec3(0.0);
-      float tintW = 0.0001;
+    float lumaAt(vec2 suv) {
+      vec3 c = texture(u_tex, mapUV(clamp(suv, 0.0, 1.0))).rgb * exp2(u_exposureEV * 0.85);
+      return dot(c, vec3(0.2126, 0.7152, 0.0722));
+    }
 
-      const int SAMPLES = 48;
-      for (int i = 0; i < SAMPLES; i++) {
-        float y = (float(i) + 0.5) / float(SAMPLES);
-        vec2 uv = mapUV(vec2(v_uv.x, y));
-        vec3 s = texture(u_tex, uv).rgb * evMult;
-        float lum = dot(s, vec3(0.2126, 0.7152, 0.0722));
-        // Trigger strictly on clipped point lights (streetlamps, headlights, flash highlights ~0.88–0.95+)
-        float clipped = smoothstep(0.88, 0.96, lum);
-        float c2 = clipped * clipped;
-        avgEnergy += c2;
-        peakEnergy = max(peakEnergy, clipped);
-        tintSum += s * c2;
-        tintW += c2;
+    void main() {
+      // Smooth 4-tap center read avoids aliasing on high-res text/grids
+      vec2 sp = 1.25 / max(u_outSize, vec2(1.0));
+      float center = (
+        lumaAt(v_uv + vec2(-sp.x, -sp.y)) +
+        lumaAt(v_uv + vec2( sp.x, -sp.y)) +
+        lumaAt(v_uv + vec2(-sp.x,  sp.y)) +
+        lumaAt(v_uv + vec2( sp.x,  sp.y))
+      ) * 0.25;
+
+      // High luminance clip gate (> 0.96 peak)
+      float isClipped = smoothstep(0.94, 0.99, center);
+      if (isClipped < 0.005) {
+        outColor = vec4(0.0);
+        return;
       }
 
-      avgEnergy /= float(SAMPLES);
-      // Combine peak (so even a single bright streetlamp fires a crisp vertical line)
-      // with area energy (so larger headlights glow brighter) without triggering on flat midtones
-      float rawStrength = smoothstep(0.02, 0.22, avgEnergy) * 0.78 + smoothstep(0.75, 1.0, peakEnergy) * 0.38;
-      float smearIntensity = clamp(rawStrength, 0.0, 1.0);
-      vec3 colTint = tintSum / tintW;
-      outColor = vec4(colTint, smearIntensity);
+      // Check wider horizontal neighborhood: if bright on BOTH sides -> wide UI bar/window/sky -> REJECT!
+      float left1  = lumaAt(v_uv - vec2(0.045, 0.0));
+      float right1 = lumaAt(v_uv + vec2(0.045, 0.0));
+      float left2  = lumaAt(v_uv - vec2(0.085, 0.0));
+      float right2 = lumaAt(v_uv + vec2(0.085, 0.0));
+      float horizSurround = max((left1 + right1) * 0.5, (left2 + right2) * 0.5);
+
+      // Compactness check: point lamp has dark surroundings (< 0.48 avg)
+      float compactH = 1.0 - smoothstep(0.32, 0.62, horizSurround);
+
+      // Also reject tall vertical white bars
+      float up = lumaAt(v_uv + vec2(0.0, 0.09));
+      float dn = lumaAt(v_uv - vec2(0.0, 0.09));
+      float compactV = 1.0 - smoothstep(0.45, 0.78, (up + dn) * 0.5);
+
+      // Small-area check ensures only isolated bright bulbs pass
+      float peak = isClipped * compactH * compactV;
+      outColor = vec4(vec3(peak), peak);
     }
   `;
 
@@ -148,7 +154,7 @@
     }
   `;
 
-  // Pass 4: 1x1 GPU scene meter (tracks low-light level dynamically for W170 ISO noise & smear gate)
+  // Pass 4: 1x1 GPU scene meter (tracks ambient brightness dynamically)
   const METER_FRAG = `#version 300 es
     precision mediump float;
     uniform sampler2D u_tex;
@@ -168,7 +174,7 @@
     }
   `;
 
-  // Pass 5: Final Sony DSC-W170 CCD / Multi-Camera Composite
+  // Pass 5: Final Composite — Restrained W170 Point-Source Smear + FXN R + GRD R + OFM R
   const COMPOSITE_FRAG = `#version 300 es
     precision mediump float;
     in vec2 v_uv;
@@ -176,7 +182,7 @@
     uniform sampler2D u_tex;
     uniform sampler2D u_bloomTex;
     uniform sampler2D u_wideBloomTex;
-    uniform sampler2D u_smearTex;
+    uniform sampler2D u_pointTex;
     uniform sampler2D u_sceneTex;
     uniform sampler2D u_doubleTex;
 
@@ -187,10 +193,11 @@
     uniform float u_zoom;
     uniform float u_flipY;
     uniform float u_exposureEV;
-    uniform float u_camIdx;        // 0 = DSC-W170 (default active), 1 = FXN R, 2 = GRD R
+    uniform float u_camIdx;        // 0 = W170, 1 = FXN R, 2 = GRD R, 3 = OFM R
+    uniform float u_smearAmount;   // 0.0..1.0 user-controllable W170 smear intensity
     uniform float u_fxnProfile;    // 0 = FXN, 1 = FXN 2
-    uniform float u_wbTemp;        // 2500..9500K (5500 neutral)
-    uniform float u_wbTint;        // -10..+10 (0 neutral)
+    uniform float u_wbTemp;        // 2500..9500K
+    uniform float u_wbTint;        // -10..+10
     uniform float u_lensOrb;       // 0..4
     uniform float u_frameBorder;   // 0/1
     uniform float u_rgbSplit;      // 0/1
@@ -248,13 +255,35 @@
       return clamp(r, 0.0, 1.0);
     }
 
+    // Attenuated, tight (~1–3px wide) vertical CCD streak sampled from the compact point-source mask
+    float sampleAttenuatedSmear(vec2 uv, float pxX) {
+      float acc = 0.0;
+      float wSum = 0.0;
+      const int STEPS = 18;
+      for (int i = -STEPS; i <= STEPS; i++) {
+        float dy = float(i) * 0.024; // covers ±0.43 UV height smoothly
+        float sy = uv.y + dy;
+        if (sy < 0.0 || sy > 1.0) continue;
+        // Tight horizontal footprint: center + whisper-thin ±1.1px feather
+        float pC = texture(u_pointTex, vec2(uv.x, sy)).a;
+        float pL = texture(u_pointTex, vec2(clamp(uv.x - pxX * 1.1, 0.0, 1.0), sy)).a;
+        float pR = texture(u_pointTex, vec2(clamp(uv.x + pxX * 1.1, 0.0, 1.0), sy)).a;
+        float pVal = pC * 0.62 + (pL + pR) * 0.19;
+        // Exponential directional falloff away from the clipped bulb (zero full-column bars!)
+        float ady = abs(dy);
+        float falloff = exp(-ady * 6.8) * (1.0 - smoothstep(0.18, 0.44, ady));
+        acc += pVal * falloff;
+        wSum += falloff;
+      }
+      return clamp(acc / max(wSum * 0.28, 0.001), 0.0, 1.0);
+    }
+
     void main() {
       vec2 centerVec = v_uv - 0.5;
       float dist2 = dot(centerVec, centerVec);
       float edgeDist = length(centerVec);
       vec2 radialDir = (edgeDist > 0.0001) ? (centerVec / edgeDist) : vec2(0.0);
 
-      // Frame border mask (optional crisp off-white frame)
       float borderMask = 0.0;
       if (u_frameBorder > 0.5) {
         float bx = smoothstep(0.0, 0.002, min(v_uv.x, 1.0 - v_uv.x));
@@ -265,15 +294,15 @@
 
       vec2 uv = mapUV(v_uv);
       float sceneLuma = texture(u_sceneTex, vec2(0.5)).a;
-      float nightFactor = 1.0 - smoothstep(0.18, 0.56, sceneLuma);
+      float nightFactor = 1.0 - smoothstep(0.16, 0.52, sceneLuma);
 
-      // Subtle red/cyan lateral chromatic aberration near the outer frame edges
-      float caBase = (u_camIdx < 0.5) ? 1.25 : 0.50;
+      // Subtle red/cyan lateral chromatic aberration near the outer edges
+      float caBase = (u_camIdx < 0.5) ? 1.05 : 0.48;
       if (u_lensOrb > 3.5) caBase = 2.6;
       if (u_rgbSplit > 0.5) caBase = max(caBase, 3.8);
       float caWeight = (u_rgbSplit > 0.5 || u_lensOrb > 3.5)
         ? (0.45 + edgeDist * 0.85)
-        : smoothstep(0.18, 0.68, edgeDist);
+        : smoothstep(0.20, 0.70, edgeDist);
       vec2 chOff = radialDir * (caBase * caWeight / max(u_zoom, 1.0)) / max(u_outSize, vec2(1.0));
 
       vec3 base;
@@ -281,7 +310,6 @@
       base.g = texture(u_tex, uv).g;
       base.b = texture(u_tex, clamp(uv - chOff, 0.0, 1.0)).b;
 
-      // Neighbor soft sample (sharp center, slightly softer outer 15% of frame)
       vec2 px = 0.95 / max(u_texSize, vec2(1.0));
       vec3 soft = (
         texture(u_tex, clamp(uv + vec2( px.x,  px.y), 0.0, 1.0)).rgb +
@@ -290,7 +318,6 @@
         texture(u_tex, clamp(uv + vec2(-px.x, -px.y), 0.0, 1.0)).rgb
       ) * 0.25;
 
-      // Selective focus falloff (tap-to-focus)
       vec2 fDelta = v_uv - u_focusPoint;
       fDelta.x *= (u_outSize.x / max(u_outSize.y, 1.0));
       float inFocus = 1.0 - smoothstep(0.15, 0.62, length(fDelta));
@@ -304,119 +331,94 @@
         texture(u_tex, clamp(uv + vec2(0.0, -dpx.y), 0.0, 1.0)).rgb
       ) * 0.25;
 
-      // Sharp center, gentle softening in outer 15% of frame
       float outerSoft = smoothstep(0.32, 0.72, edgeDist);
-      vec3 col = mix(base, soft, outerSoft * 0.34);
+      vec3 col = mix(base, soft, outerSoft * 0.30);
       col = mix(col, wideSoft, outOfFocus * 0.34);
 
-      // Blend Double Exposure shot 1 if active
       if (u_hasDouble > 0.5) {
         vec3 prevShot = texture(u_doubleTex, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
         col = 1.0 - (1.0 - clamp(col * 0.86, 0.0, 1.0)) * (1.0 - clamp(prevShot * 0.72, 0.0, 1.0));
       }
 
-      // Live EV + White Balance
       col *= exp2(u_exposureEV);
       col = applyWhiteBalance(col, u_wbTemp, u_wbTint);
 
       vec3 tightBloom = texture(u_bloomTex, v_uv).rgb;
       vec3 wideBloom = texture(u_wideBloomTex, v_uv).rgb;
-      float grainScale = 0.022;
+      float grainScale = 0.020;
       float vigStrength = 0.24;
 
       if (u_camIdx < 0.5) {
         // ============================================================
-        // 0: SONY CYBER-SHOT DSC-W170 (2008 1/2.5" CCD — Active Default)
+        // 0: SONY CYBER-SHOT DSC-W170 (Restrained Point-Source Smear)
         // ============================================================
-        // Vintage crisp low-sharpening compact digital compression feel
         float wSharp = 0.14 + smoothstep(1.15, 2.2, u_zoom) * 0.16;
         col += (base - soft) * wSharp * (1.0 - outerSoft * 0.75);
 
-        // Soft wide cyan-blue & warm-white bloom halo around night lights
-        vec3 cyanHalo = vec3(0.74, 0.94, 1.24);
-        vec3 whiteCore = vec3(1.10, 1.06, 1.00);
-        col += tightBloom * whiteCore * mix(0.38, 0.82, nightFactor);
-        col += wideBloom * cyanHalo * mix(0.28, 0.72, nightFactor);
+        // Soft cyan-blue & warm-white bloom halo around night speculars
+        vec3 cyanHalo = vec3(0.76, 0.94, 1.22);
+        vec3 whiteCore = vec3(1.08, 1.05, 1.00);
+        col += tightBloom * whiteCore * mix(0.28, 0.66, nightFactor);
+        col += wideBloom * cyanHalo * mix(0.20, 0.56, nightFactor);
 
-        // Subtle secondary circular ghost/flare rings opposite frame center
+        // Subtle secondary circular ghost flare opposite frame center (compact sources only)
         vec2 ghostPos1 = mix(vec2(0.5), 1.0 - v_uv, 0.95);
         vec2 ghostPos2 = mix(vec2(0.5), 1.0 - v_uv, 0.52);
-        vec3 g1 = texture(u_wideBloomTex, clamp(ghostPos1, 0.0, 1.0)).rgb;
-        vec3 g2 = texture(u_bloomTex, clamp(ghostPos2, 0.0, 1.0)).rgb;
-        float g1Lum = dot(g1, vec3(0.333));
-        float g2Lum = dot(g2, vec3(0.333));
-        // Circular aperture ring softness gated strictly to strong off-center highlights
-        float ringDist1 = length((v_uv - 0.5) + (v_uv - 0.5) * 0.18);
-        float edgeGate = smoothstep(0.08, 0.42, length(v_uv - 0.5));
-        float ringShape = smoothstep(0.02, 0.16, ringDist1) * (1.0 - smoothstep(0.28, 0.56, ringDist1));
-        vec3 flareCol = vec3(0.26, 0.58, 0.98) * smoothstep(0.14, 0.65, g1Lum) * edgeGate * (0.55 + ringShape * 0.45)
-                      + vec3(0.38, 0.72, 0.88) * smoothstep(0.18, 0.72, g2Lum) * edgeGate * 0.48;
-        col += flareCol * mix(0.16, 0.42, nightFactor);
+        float g1 = texture(u_pointTex, clamp(ghostPos1, 0.0, 1.0)).a;
+        float g2 = texture(u_pointTex, clamp(ghostPos2, 0.0, 1.0)).a;
+        float edgeGate = smoothstep(0.14, 0.44, edgeDist);
+        vec3 flareCol = vec3(0.28, 0.60, 0.96) * g1 * edgeGate * 0.36
+                      + vec3(0.42, 0.76, 0.90) * g2 * edgeGate * 0.26;
+        col += flareCol * mix(0.12, 0.48, nightFactor);
 
-        // Signature VERTICAL MAGENTA / PURPLE-WHITE CCD SMEAR (1D column buffer)
-        vec2 sx = vec2(1.0 / max(u_outSize.x, 1.0), 0.0);
-        float smC = texture(u_smearTex, vec2(v_uv.x, 0.5)).a;
-        float smL1 = texture(u_smearTex, vec2(clamp(v_uv.x - sx.x * 1.4, 0.0, 1.0), 0.5)).a;
-        float smR1 = texture(u_smearTex, vec2(clamp(v_uv.x + sx.x * 1.4, 0.0, 1.0), 0.5)).a;
-        float smL2 = texture(u_smearTex, vec2(clamp(v_uv.x - sx.x * 3.4, 0.0, 1.0), 0.5)).a;
-        float smR2 = texture(u_smearTex, vec2(clamp(v_uv.x + sx.x * 3.4, 0.0, 1.0), 0.5)).a;
-        float smL3 = texture(u_smearTex, vec2(clamp(v_uv.x - sx.x * 6.5, 0.0, 1.0), 0.5)).a;
-        float smR3 = texture(u_smearTex, vec2(clamp(v_uv.x + sx.x * 6.5, 0.0, 1.0), 0.5)).a;
-
-        // Tightly feathered laser-thin spine + delicate purple-magenta halo
-        float spine = smC;
-        float innerHalo = (smL1 + smR1) * 0.36 + (smL2 + smR2) * 0.14;
-        float outerHalo = (smL3 + smR3) * 0.08;
-        vec3 smearCore = vec3(1.00, 0.86, 1.00) * spine * 0.82;
-        vec3 smearGlow = vec3(0.84, 0.36, 0.96) * (innerHalo * 0.78 + outerHalo * 0.55);
-        // Stronger on night/specular scenes, subtle if bright sunlight clips a point
-        float smearGate = mix(0.28, 0.96, nightFactor);
-        col += (smearCore + smearGlow) * smearGate;
+        // Restrained, point-source-gated, exponentially attenuated vertical CCD smear
+        // Subtle cool magenta-white / desaturated violet at low max opacity (~0.08–0.18)
+        if (u_smearAmount > 0.01) {
+          float pxX = 1.0 / max(u_outSize.x, 1.0);
+          float streak = sampleAttenuatedSmear(v_uv, pxX);
+          vec3 smearTint = vec3(0.95, 0.80, 0.98); // subtle cool magenta-white / desaturated violet
+          float opacity = mix(0.08, 0.18, nightFactor) * u_smearAmount;
+          col = mix(col, min(col + smearTint * 0.95, vec3(1.0)), streak * opacity);
+        }
 
         // 2008 1/2.5" CCD Color Science:
-        // Cool-teal / slightly desaturated shadows + neutral-to-warm skin protection
         float wl = dot(col, vec3(0.2126, 0.7152, 0.0722));
         float skinMask = clamp((col.r - col.b) * 2.2, 0.0, 1.0)
           * smoothstep(0.16, 0.74, col.r)
           * (1.0 - smoothstep(0.32, 0.82, col.r - col.g));
 
-        // Harsh clipped white highlights (no modern soft HDR roll-off!)
-        col = clamp((col - 0.025) * 1.18 + 0.015, 0.0, 1.0);
-        // Push already-hot highlights crisply toward pure clipped white
-        float clipPush = smoothstep(0.76, 0.96, wl);
-        col = mix(col, vec3(1.0), clipPush * 0.42);
+        // Harsh clipped whites (no modern soft HDR roll-off)
+        col = clamp((col - 0.022) * 1.15 + 0.014, 0.0, 1.0);
+        col = mix(col, vec3(1.0), smoothstep(0.80, 0.97, wl) * 0.38);
 
         float wSw = 1.0 - smoothstep(0.04, 0.46, wl);
         float wHw = smoothstep(0.60, 0.94, wl);
         float wMw = clamp(1.0 - wSw - wHw, 0.0, 1.0);
-        vec3 wShad = lumMatch(vec3(0.84, 1.01, 1.07)); // cool-teal night shadows
-        vec3 wMid = lumMatch(vec3(0.95, 1.00, 1.02));
+        vec3 wShad = lumMatch(vec3(0.85, 1.01, 1.07)); // cool-teal shadows
+        vec3 wMid = lumMatch(vec3(0.96, 1.00, 1.02));
         vec3 wHigh = lumMatch(vec3(1.02, 1.01, 0.99));
-        col *= mix(vec3(1.0), wShad * wSw + wMid * wMw + wHigh * wHw, 0.64 * (1.0 - skinMask * 0.78));
-        // Keep direct-light skin tones neutral-to-slightly-warm
-        col *= mix(vec3(1.0), lumMatch(vec3(1.07, 1.00, 0.92)), skinMask * 0.42);
+        col *= mix(vec3(1.0), wShad * wSw + wMid * wMw + wHigh * wHw, 0.60 * (1.0 - skinMask * 0.76));
+        col *= mix(vec3(1.0), lumMatch(vec3(1.06, 1.00, 0.93)), skinMask * 0.40);
 
-        // Slightly desaturated cool shadows, preserved vivid red brake lights/LED signs
         float wRed = clamp((col.r - max(col.g, col.b)) * 2.8, 0.0, 1.0) * smoothstep(0.22, 0.80, col.r);
         float wSatL = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = mix(vec3(wSatL), col, mix(0.82, 1.18, max(wRed, skinMask * 0.55)));
+        col = mix(vec3(wSatL), col, mix(0.84, 1.16, max(wRed, skinMask * 0.55)));
 
         // Crushed, slightly lifted noisy CCD dark sky floor
-        vec3 wFloor = vec3(0.017, 0.022, 0.023);
+        vec3 wFloor = vec3(0.016, 0.021, 0.022);
         col = wFloor + col * (1.0 - wFloor);
 
-        // Strong organic luminance + subtle chroma noise that surges dynamically in dark regions
+        // Dynamic organic luminance + subtle chroma noise in low-light areas
         vec2 nUV = floor(v_uv * u_outSize * 0.78);
         float r1 = hash(nUV + fract(u_time * 21.37) * 183.1) - 0.5;
         float r2 = hash(nUV + vec2(41.7, 19.3) + fract(u_time * 13.71) * 127.9) - 0.5;
         float r3 = hash(nUV + vec2(87.2, 53.9) + fract(u_time * 9.13) * 97.3) - 0.5;
         float darkBoost = mix(1.0, 0.16, smoothstep(0.06, 0.72, wSatL));
-        float lowLightGain = mix(0.024, 0.064, nightFactor);
-        vec3 ccdNoise = mix(vec3(r1), vec3(r1, r2, r3), 0.28) * lowLightGain * darkBoost;
-        col += ccdNoise;
+        float lowLightGain = mix(0.020, 0.056, nightFactor);
+        col += mix(vec3(r1), vec3(r1, r2, r3), 0.28) * lowLightGain * darkBoost;
 
-        vigStrength = 0.28;
-        grainScale = 0.0; // W170 dynamic noise already applied above
+        vigStrength = 0.26;
+        grainScale = 0.0;
 
       } else if (u_camIdx < 1.5) {
         // 1: FXN R — Earthy olive-khaki café rangefinder (@jayel.mnop)
@@ -439,7 +441,7 @@
         grainScale = mix(0.020, 0.016, fxn2);
         vigStrength = 0.24;
 
-      } else {
+      } else if (u_camIdx < 2.5) {
         // 2: GRD R — 5500K -8 moody warm night/street compact
         col += (base - soft) * 0.34;
         col += tightBloom * vec3(1.22, 1.04, 0.66) * 0.46;
@@ -457,9 +459,28 @@
         col = gFloor + col * (1.0 - gFloor);
         grainScale = 0.020;
         vigStrength = 0.28;
+
+      } else {
+        // 3: OFM R — Classic SLR film (medium-high S-curve, subtle halation, warm-neutral mids, cool shadows)
+        float fxn2 = u_fxnProfile;
+        col += (base - soft) * mix(0.18, 0.08, fxn2);
+        col += tightBloom * vec3(1.12, 0.96, 0.82) * mix(0.24, 0.20, fxn2);
+        col += wideBloom * vec3(1.16, 0.86, 0.68) * mix(0.16, 0.12, fxn2);
+        col = mix(col, filmicCurve(col * mix(1.12, 1.04, fxn2)), mix(0.76, 0.58, fxn2));
+        float ol = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        float oSw = 1.0 - smoothstep(0.03, 0.44, ol);
+        float oHw = smoothstep(0.56, 0.96, ol);
+        vec3 oS = lumMatch(vec3(0.92, 0.98, 1.08));
+        vec3 oM = lumMatch(vec3(1.04, 1.01, 0.94));
+        vec3 oH = lumMatch(vec3(1.04, 1.02, 0.96));
+        col *= mix(vec3(1.0), oS * oSw + oM * (1.0 - oSw - oHw) + oH * oHw, mix(0.52, 0.42, fxn2));
+        col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, mix(1.06, 0.96, fxn2));
+        vec3 oFloor = mix(vec3(0.015, 0.016, 0.019), vec3(0.026, 0.025, 0.028), fxn2);
+        col = oFloor + col * (1.0 - oFloor);
+        grainScale = mix(0.020, 0.016, fxn2);
+        vigStrength = 0.22;
       }
 
-      // Optional Optical Lens Orbs
       if (u_lensOrb > 0.5 && u_lensOrb < 1.5) {
         col *= vec3(1.22, 0.84, 0.72);
         col += tightBloom * vec3(0.36, 0.08, 0.04);
@@ -481,11 +502,9 @@
         col += vec3(gn * grainScale * mix(0.88, 0.20, smoothstep(0.08, 0.82, gLum)));
       }
 
-      // Corner vignette
       float vig = 1.0 - smoothstep(0.24, 0.96, dist2 * 1.75) * vigStrength;
       col *= clamp(vig, 0.54, 1.0);
 
-      // Optional frame border
       if (borderMask > 0.01) {
         col = mix(col, vec3(0.95, 0.94, 0.91), borderMask);
       }
@@ -557,27 +576,27 @@
       const gl = this.gl;
       const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
       const brightFs = compileShader(gl, gl.FRAGMENT_SHADER, BRIGHT_FRAG);
-      const smearFs = compileShader(gl, gl.FRAGMENT_SHADER, SMEAR_FRAG);
+      const pointFs = compileShader(gl, gl.FRAGMENT_SHADER, POINT_FRAG);
       const blurFs = compileShader(gl, gl.FRAGMENT_SHADER, BLUR_FRAG);
       const meterFs = compileShader(gl, gl.FRAGMENT_SHADER, METER_FRAG);
       const compFs = compileShader(gl, gl.FRAGMENT_SHADER, COMPOSITE_FRAG);
-      if (!vs || !brightFs || !smearFs || !blurFs || !meterFs || !compFs) {
+      if (!vs || !brightFs || !pointFs || !blurFs || !meterFs || !compFs) {
         this.supported = false;
         return;
       }
 
       this.brightProg = linkProgram(gl, vs, brightFs);
-      this.smearProg = linkProgram(gl, vs, smearFs);
+      this.pointProg = linkProgram(gl, vs, pointFs);
       this.blurProg = linkProgram(gl, vs, blurFs);
       this.meterProg = linkProgram(gl, vs, meterFs);
       this.compProg = linkProgram(gl, vs, compFs);
       gl.deleteShader(vs);
       gl.deleteShader(brightFs);
-      gl.deleteShader(smearFs);
+      gl.deleteShader(pointFs);
       gl.deleteShader(blurFs);
       gl.deleteShader(meterFs);
       gl.deleteShader(compFs);
-      if (!this.brightProg || !this.smearProg || !this.blurProg || !this.meterProg || !this.compProg) {
+      if (!this.brightProg || !this.pointProg || !this.blurProg || !this.meterProg || !this.compProg) {
         this.supported = false;
         return;
       }
@@ -593,19 +612,19 @@
       this.sceneFBO = createFBO(gl, 1, 1);
 
       this.uBright = this._cache(this.brightProg, ["u_tex", "u_texSize", "u_outSize", "u_mirror", "u_zoom", "u_flipY", "u_exposureEV"]);
-      this.uSmear = this._cache(this.smearProg, ["u_tex", "u_texSize", "u_outSize", "u_mirror", "u_zoom", "u_flipY", "u_exposureEV"]);
+      this.uPoint = this._cache(this.pointProg, ["u_tex", "u_texSize", "u_outSize", "u_mirror", "u_zoom", "u_flipY", "u_exposureEV"]);
       this.uBlur = this._cache(this.blurProg, ["u_tex", "u_dir"]);
       this.uMeter = this._cache(this.meterProg, ["u_tex"]);
       this.uComp = this._cache(this.compProg, [
-        "u_tex", "u_bloomTex", "u_wideBloomTex", "u_smearTex", "u_sceneTex", "u_doubleTex",
+        "u_tex", "u_bloomTex", "u_wideBloomTex", "u_pointTex", "u_sceneTex", "u_doubleTex",
         "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY",
-        "u_exposureEV", "u_camIdx", "u_fxnProfile", "u_wbTemp", "u_wbTint",
+        "u_exposureEV", "u_camIdx", "u_smearAmount", "u_fxnProfile", "u_wbTemp", "u_wbTint",
         "u_lensOrb", "u_frameBorder", "u_rgbSplit", "u_hasDouble",
         "u_stabOffset", "u_focusPoint", "u_focusStrength"
       ]);
 
       this.posBright = gl.getAttribLocation(this.brightProg, "a_pos");
-      this.posSmear = gl.getAttribLocation(this.smearProg, "a_pos");
+      this.posPoint = gl.getAttribLocation(this.pointProg, "a_pos");
       this.posBlur = gl.getAttribLocation(this.blurProg, "a_pos");
       this.posMeter = gl.getAttribLocation(this.meterProg, "a_pos");
       this.posComp = gl.getAttribLocation(this.compProg, "a_pos");
@@ -645,13 +664,12 @@
       const bh = Math.max(48, Math.round(h / 4));
       const ww = Math.max(24, Math.round(w / 8));
       const wh = Math.max(24, Math.round(h / 8));
-      const sw = Math.max(180, Math.min(640, Math.round(w / 2)));
       this.fbos = {
         tightA: createFBO(gl, bw, bh),
         tightB: createFBO(gl, bw, bh),
         wideA: createFBO(gl, ww, wh),
         wideB: createFBO(gl, ww, wh),
-        smear: createFBO(gl, sw, 1)
+        point: createFBO(gl, bw, bh)
       };
     }
 
@@ -689,6 +707,7 @@
         zoom = 1.0,
         exposureEV = 0.0,
         camIdx = 0,
+        smearAmount = 0.75,
         fxnProfile = 1,
         wbTemp = 5500,
         wbTint = 0,
@@ -729,18 +748,18 @@
       gl.uniform1f(this.uBright.u_exposureEV, exposureEV);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // Pass 3: W170 1D Vertical CCD smear column collector
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f.smear.fb);
-      gl.viewport(0, 0, f.smear.width, 1);
-      gl.useProgram(this.smearProg);
-      this._bindQuad(this.posSmear);
-      gl.uniform1i(this.uSmear.u_tex, 0);
-      gl.uniform2f(this.uSmear.u_texSize, srcW, srcH);
-      gl.uniform2f(this.uSmear.u_outSize, outW, outH);
-      gl.uniform1f(this.uSmear.u_mirror, mirror ? 1.0 : 0.0);
-      gl.uniform1f(this.uSmear.u_zoom, zoom);
-      gl.uniform1f(this.uSmear.u_flipY, 1.0);
-      gl.uniform1f(this.uSmear.u_exposureEV, exposureEV);
+      // Pass 3: Compact specular point-source mask (1/4 res)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f.point.fb);
+      gl.viewport(0, 0, f.point.width, f.point.height);
+      gl.useProgram(this.pointProg);
+      this._bindQuad(this.posPoint);
+      gl.uniform1i(this.uPoint.u_tex, 0);
+      gl.uniform2f(this.uPoint.u_texSize, srcW, srcH);
+      gl.uniform2f(this.uPoint.u_outSize, outW, outH);
+      gl.uniform1f(this.uPoint.u_mirror, mirror ? 1.0 : 0.0);
+      gl.uniform1f(this.uPoint.u_zoom, zoom);
+      gl.uniform1f(this.uPoint.u_flipY, 1.0);
+      gl.uniform1f(this.uPoint.u_exposureEV, exposureEV);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       // Pass 4: Separable bloom blurs
@@ -789,8 +808,8 @@
       gl.uniform1i(this.uComp.u_wideBloomTex, 2);
 
       gl.activeTexture(gl.TEXTURE3);
-      gl.bindTexture(gl.TEXTURE_2D, f.smear.tex);
-      gl.uniform1i(this.uComp.u_smearTex, 3);
+      gl.bindTexture(gl.TEXTURE_2D, f.point.tex);
+      gl.uniform1i(this.uComp.u_pointTex, 3);
 
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, this.sceneFBO.tex);
@@ -808,6 +827,7 @@
       gl.uniform1f(this.uComp.u_flipY, 1.0);
       gl.uniform1f(this.uComp.u_exposureEV, exposureEV);
       gl.uniform1f(this.uComp.u_camIdx, camIdx);
+      gl.uniform1f(this.uComp.u_smearAmount, smearAmount);
       gl.uniform1f(this.uComp.u_fxnProfile, fxnProfile);
       gl.uniform1f(this.uComp.u_wbTemp, wbTemp);
       gl.uniform1f(this.uComp.u_wbTint, wbTint);
@@ -836,7 +856,7 @@
       if (this.doubleTex) gl.deleteTexture(this.doubleTex);
       if (this.quadBuf) gl.deleteBuffer(this.quadBuf);
       if (this.brightProg) gl.deleteProgram(this.brightProg);
-      if (this.smearProg) gl.deleteProgram(this.smearProg);
+      if (this.pointProg) gl.deleteProgram(this.pointProg);
       if (this.blurProg) gl.deleteProgram(this.blurProg);
       if (this.meterProg) gl.deleteProgram(this.meterProg);
       if (this.compProg) gl.deleteProgram(this.compProg);

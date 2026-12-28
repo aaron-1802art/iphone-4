@@ -103,6 +103,8 @@
   const frameBorderBtn = document.getElementById("frameBorderBtn");
   const rgbSplitBtn = document.getElementById("rgbSplitBtn");
   const drawerDismissBtn = document.getElementById("drawerDismissBtn");
+  const smearSlider = document.getElementById("smearSlider");
+  const smearValue = document.getElementById("smearValue");
 
   // Photo Viewer Modal
   const previewModal = document.getElementById("previewModal");
@@ -128,6 +130,7 @@
     fxnProfile: 1,        // 1 = FXN 2, 0 = FXN
     wbTemp: 5500,         // 2500..9500K
     wbTint: 0,            // -10..+10
+    smearAmount: 0.65,    // 0.0..1.0 subtle W170 point-source smear intensity
     wbMode: "manual",     // "auto" | "daylight" | "tungsten" | "manual"
     activeOrbIdx: 0,
     lensOrb: 0,           // 0..4
@@ -310,6 +313,7 @@
       zoom: forCapture ? getEffectiveZoom() : 1.0,
       exposureEV: getCurrentEV(),
       camIdx: cam.camIdx,
+      smearAmount: state.smearAmount,
       fxnProfile: cam.supportsFXN ? state.fxnProfile : 0,
       wbTemp: state.wbTemp,
       wbTint: state.wbTint,
@@ -591,8 +595,13 @@
     doubleBadge.textContent = state.doubleShotCanvas ? "DBL 2/2" : "DBL 1/2";
 
     proStatusText.textContent = state.proUnlocked
-      ? "All 3 Cameras & Lenses Unlocked"
+      ? "All 4 Cameras & Lenses Unlocked"
       : "AM Cam Studio Ready";
+    if (smearSlider && smearValue) {
+      const pct = Math.round(state.smearAmount * 100);
+      smearSlider.value = String(pct);
+      smearValue.textContent = `${pct}%`;
+    }
     proStatusPill.textContent = state.proUnlocked ? "ON" : "FREE";
   }
 
@@ -1167,6 +1176,14 @@
     syncUI();
     showToast(state.frameBorder ? "Frame border ON" : "Frame border OFF");
   });
+
+  if (smearSlider) {
+    smearSlider.addEventListener("input", () => {
+      state.smearAmount = Number(smearSlider.value) / 100;
+      if (smearValue) smearValue.textContent = `${smearSlider.value}%`;
+      renderNow();
+    });
+  }
 
   rgbSplitBtn.addEventListener("click", () => {
     haptic(6);

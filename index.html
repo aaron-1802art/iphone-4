@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 
 <body>
@@ -285,7 +285,7 @@
 
           <div class="cam-trigger-wrap">
             <button class="cam-trigger-btn" id="camDrawerBtn" type="button" aria-label="Open camera switcher">
-              <img id="activeCamIcon" src="icons/cams/fxn-r.png" alt="FXN R" />
+              <img id="activeCamIcon" src="icons/cams/w170.png" alt="W170" />
             </button>
             <button class="dock-handle-pill" id="dockCollapseBtn" type="button" aria-label="Toggle tool strip">
               <span></span>
@@ -341,7 +341,7 @@
           <img src="icons/favicon.png" alt="" class="drawer-brand-logo" />
           <div class="drawer-brand-copy">
             <strong>AM Cam Studio</strong>
-            <span id="proStatusText">All 3 Cameras &amp; Lenses Unlocked</span>
+            <span id="proStatusText">All 4 Cameras &amp; Lenses Unlocked</span>
           </div>
           <span class="drawer-brand-pill" id="proStatusPill">ON</span>
         </div>
@@ -360,9 +360,16 @@
           </button>
         </div>
 
-        <!-- 3-Camera Flagship Row (DSC-W170 • GRD R • FXN R) -->
+        <!-- 4-Camera Flagship Row (W170 • GRD R • FXN R • OFM R) -->
         <div class="cam-grid-scroll" id="camGridScroll">
           <div class="cam-grid-row" id="camRow1"></div>
+        </div>
+
+        <!-- Subtle W170 CCD Smear Strength Slider (0% = Off, default 65%) -->
+        <div class="smear-control-row" id="smearControlRow">
+          <label class="smear-label" for="smearSlider">CCD Smear</label>
+          <input class="smear-slider" id="smearSlider" type="range" min="0" max="100" step="5" value="65" />
+          <span class="smear-value" id="smearValue">65%</span>
         </div>
 
         <!-- Lens / Filter Orbs + Frame Border + RGB Quick Toggles -->
@@ -446,9 +453,9 @@
     <div class="save-toast" id="saveToast" aria-live="polite"></div>
   </main>
 
-  <script src="cameras.js?v=7"></script>
-  <script src="engine.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="cameras.js?v=8"></script>
+  <script src="engine.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 
 </html>
