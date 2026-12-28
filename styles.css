@@ -1173,37 +1173,36 @@ body {
 .cam-grid-scroll {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  overflow-x: auto;
-  padding: 4px 2px 8px;
-  scrollbar-width: none;
+  padding: 8px 4px 12px;
 }
-.cam-grid-scroll::-webkit-scrollbar { display: none; }
 
 .cam-grid-row {
   display: flex;
-  gap: 14px;
-  width: max-content;
+  align-items: flex-end;
+  justify-content: space-around;
+  width: 100%;
+  gap: 10px;
 }
 
 .cam-drawer-tile {
-  width: 72px;
+  flex: 1 1 0;
+  max-width: 112px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   border: none;
   background: transparent;
   color: #ffffff;
   cursor: pointer;
-  padding: 2px 0;
+  padding: 4px 0;
   transition: transform 0.18s var(--spring);
 }
 .cam-drawer-tile:active { transform: scale(0.90); }
 
 .cam-drawer-img {
-  width: 68px;
-  height: 54px;
+  width: 92px;
+  height: 74px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1213,6 +1212,7 @@ body {
   height: 100%;
   object-fit: contain;
   display: block;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
 }
 
 .cam-drawer-name {

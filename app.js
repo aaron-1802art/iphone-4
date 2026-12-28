@@ -97,7 +97,6 @@
   const sampleBtnLabel = document.getElementById("sampleBtnLabel");
   const drawerResetBtn = document.getElementById("drawerResetBtn");
   const camRow1 = document.getElementById("camRow1");
-  const camRow2 = document.getElementById("camRow2");
   const lensOrbsGroup = document.getElementById("lensOrbsGroup");
   const frameBorderBtn = document.getElementById("frameBorderBtn");
   const rgbSplitBtn = document.getElementById("rgbSplitBtn");
@@ -384,10 +383,9 @@
     videoEl.srcObject = null;
   }
 
-  // Build Camera Dock Grid & Orbs from AMCamRegistry
+  // Build 3-Camera Flagship Row & Orbs from AMCamRegistry
   function buildCameraDrawer() {
     camRow1.innerHTML = "";
-    camRow2.innerHTML = "";
     camTileEls = [];
 
     CAMERAS.forEach((cam) => {
@@ -400,7 +398,7 @@
         <span class="cam-drawer-name">${cam.shortName}</span>
       `;
       btn.addEventListener("click", () => selectCamera(cam.id));
-      (cam.row === 1 ? camRow1 : camRow2).appendChild(btn);
+      camRow1.appendChild(btn);
       camTileEls.push(btn);
     });
 
@@ -536,7 +534,7 @@
     doubleBadge.textContent = state.doubleShotCanvas ? "DBL 2/2" : "DBL 1/2";
 
     proStatusText.textContent = state.proUnlocked
-      ? "All 10 Cameras & Lenses Unlocked"
+      ? "All 3 Cameras & Lenses Unlocked"
       : "AM Cam Studio Ready";
     proStatusPill.textContent = state.proUnlocked ? "ON" : "FREE";
   }

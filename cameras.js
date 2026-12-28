@@ -16,121 +16,11 @@
     "16:9": { label: "16:9", aspect: 16 / 9 }
   };
 
-  // Exact camera row order matching the reference 2-row dock drawer
+  // Our 3 flagship 4K cameras
   const CAMERAS = [
-    // Row 1 (video & special stocks)
-    {
-      id: "v-funs",
-      camIdx: 5,
-      row: 1,
-      name: "V FunS",
-      shortName: "V FunS",
-      icon: "icons/cams/v-funs.png",
-      mode: "video",
-      defaultRatio: "4:3",
-      defaultFocal: 28,
-      defaultEV: 0,
-      defaultWB: { temp: 5600, tint: 0 },
-      supportsFXN: false,
-      description: "Warm playful 8mm/super-compact video stock with soft glow and organic grain."
-    },
-    {
-      id: "slide-p",
-      camIdx: 4,
-      row: 1,
-      name: "Slide P",
-      shortName: "Slide P",
-      icon: "icons/cams/slide-p.png",
-      mode: "photo",
-      defaultRatio: "1:1",
-      defaultFocal: 50,
-      defaultEV: 0,
-      defaultWB: { temp: 5400, tint: 0 },
-      supportsFXN: false,
-      defaultFrameBorder: true,
-      description: "Reversal slide film with saturated primaries, clean whites, dense blacks, and border option."
-    },
-    {
-      id: "v-classic",
-      camIdx: 6,
-      row: 1,
-      name: "V Classic",
-      shortName: "V Classic",
-      icon: "icons/cams/v-classic.png",
-      mode: "video",
-      defaultRatio: "4:3",
-      defaultFocal: 35,
-      defaultEV: 0,
-      defaultWB: { temp: 5200, tint: -1 },
-      supportsFXN: false,
-      description: "Classic camcorder video look with creamy highlights and gentle tape warmth."
-    },
-    {
-      id: "vhs",
-      camIdx: 7,
-      row: 1,
-      name: "VHS",
-      shortName: "VHS",
-      icon: "icons/cams/vhs.png",
-      mode: "video",
-      defaultRatio: "4:3",
-      defaultFocal: 35,
-      defaultEV: 0,
-      defaultWB: { temp: 5800, tint: 1 },
-      supportsFXN: false,
-      description: "Authentic magnetic tape look with subtle scanlines, chroma bleed, and soft tracking noise."
-    },
-    {
-      id: "original-v",
-      camIdx: 9,
-      row: 1,
-      name: "Original V",
-      shortName: "Original V",
-      icon: "icons/cams/original-v.png",
-      mode: "video",
-      defaultRatio: "16:9",
-      defaultFocal: 24,
-      defaultEV: 0,
-      defaultWB: { temp: 5500, tint: 0 },
-      supportsFXN: false,
-      description: "Clean modern video feed with true color and live WB/EV control."
-    },
-
-    // Row 2 (snapshot, original & flagship rangefinder/SLR)
-    {
-      id: "dqs",
-      camIdx: 3,
-      row: 2,
-      name: "DQS",
-      shortName: "DQS",
-      icon: "icons/cams/dqs.png",
-      mode: "photo",
-      defaultRatio: "4:3",
-      defaultFocal: 28,
-      defaultEV: 0,
-      defaultWB: { temp: 5600, tint: -2 },
-      supportsFXN: false,
-      description: "Disposable snapshot with green/amber cast, heavier grain, soft vignette, and mild lens curvature."
-    },
-    {
-      id: "original",
-      camIdx: 8,
-      row: 2,
-      name: "Original",
-      shortName: "Original",
-      icon: "icons/cams/original.png",
-      mode: "photo",
-      defaultRatio: "4:3",
-      defaultFocal: 24,
-      defaultEV: 0,
-      defaultWB: { temp: 5500, tint: 0 },
-      supportsFXN: false,
-      description: "Unprocessed true sensor photo with live WB, EV, and ratio framing."
-    },
     {
       id: "ofm-r",
       camIdx: 0,
-      row: 2,
       name: "OFM R",
       shortName: "OFM R",
       badge: "β",
@@ -146,7 +36,6 @@
     {
       id: "grd-r",
       camIdx: 2,
-      row: 2,
       name: "GRD R",
       shortName: "GRD R",
       icon: "icons/cams/grd-r.png",
@@ -161,7 +50,6 @@
     {
       id: "fxn-r",
       camIdx: 1,
-      row: 2,
       name: "FXN R",
       shortName: "FXN R",
       icon: "icons/cams/fxn-r.png",
