@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 
 <body>
@@ -24,7 +24,8 @@
         <div class="brand-badge" id="brandBadge">
           <img src="icons/favicon.png" alt="" class="brand-dot-logo" />
           <span class="brand-text">AM Cam</span>
-          <span class="brand-cam-pill" id="activeCamChip">FXN R</span>
+          <span class="brand-cam-pill" id="activeCamChip">W170</span>
+          <button class="brand-cam-pill" id="captureModeBtn" type="button" aria-label="Toggle photo or video mode">PHOTO</button>
         </div>
 
         <div class="timer-pill" id="timerWrap" hidden>
@@ -359,7 +360,7 @@
           </button>
         </div>
 
-        <!-- 3-Camera Flagship Row (OFM R • GRD R • FXN R) -->
+        <!-- 3-Camera Flagship Row (DSC-W170 • GRD R • FXN R) -->
         <div class="cam-grid-scroll" id="camGridScroll">
           <div class="cam-grid-row" id="camRow1"></div>
         </div>
@@ -445,9 +446,9 @@
     <div class="save-toast" id="saveToast" aria-live="polite"></div>
   </main>
 
-  <script src="cameras.js?v=6"></script>
-  <script src="engine.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="cameras.js?v=7"></script>
+  <script src="engine.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 
 </html>

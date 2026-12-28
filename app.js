@@ -16,6 +16,7 @@
   const rangefinderFrame = document.getElementById("rangefinderFrame");
   const focalReadout = document.getElementById("focalReadout");
   const activeCamChip = document.getElementById("activeCamChip");
+  const captureModeBtn = document.getElementById("captureModeBtn");
   const videoEl = document.getElementById("cameraVideo");
   const sampleImg = document.getElementById("sampleImg");
   const sensorCanvas = document.getElementById("sensorCanvas");
@@ -116,16 +117,17 @@
   const closePreviewBtn = document.getElementById("closePreviewBtn");
   const saveToast = document.getElementById("saveToast");
 
-  // Atomic App State
+  // Atomic App State (boots directly on Sony Cyber-shot DSC-W170 CCD look)
   const state = {
-    camId: "fxn-r",
-    ratioKey: "3:4",
-    focalIdx: 2,          // 35mm
-    evStep: -4,           // -8..+8 UI readout (mapped * 0.14 EV)
+    camId: "w170",
+    captureMode: "photo", // "photo" | "video"
+    ratioKey: "4:3",
+    focalIdx: 1,          // 28mm
+    evStep: 0,            // -8..+8 UI readout (mapped * 0.14 EV)
     spotEV: 0.0,          // -2..+2 tap-to-focus spot EV
     fxnProfile: 1,        // 1 = FXN 2, 0 = FXN
-    wbTemp: 7500,         // 2500..9500K
-    wbTint: -4,           // -10..+10
+    wbTemp: 5500,         // 2500..9500K
+    wbTint: 0,            // -10..+10
     wbMode: "manual",     // "auto" | "daylight" | "tungsten" | "manual"
     activeOrbIdx: 0,
     lensOrb: 0,           // 0..4
@@ -161,9 +163,9 @@
     timerInterval: null
   };
 
-  // Restore saved camera/ratio safely (v6 key ensures fresh calibrated defaults)
+  // Restore saved camera/ratio safely (v7 boots straight into Sony Cyber-shot DSC-W170)
   try {
-    const savedCam = localStorage.getItem("amcam_v6_cam_id");
+    const savedCam = localStorage.getItem("amcam_v7_cam_id");
     if (savedCam) {
       const c = getCameraById(savedCam);
       state.camId = c.id;
@@ -174,7 +176,7 @@
       const fIdx = FOCAL_STEPS.indexOf(c.defaultFocal);
       if (fIdx >= 0) state.focalIdx = fIdx;
     } else {
-      const c = getCameraById("fxn-r");
+      const c = getCameraById("w170");
       state.camId = c.id;
       state.ratioKey = c.defaultRatio;
       state.wbTemp = c.defaultWB.temp;
@@ -368,7 +370,7 @@
     outW -= outW % 2;
     outH -= outH % 2;
 
-    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(ts * 0.001, false));
+    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(ts * 0.001, state.isRecording));
   }
 
   function startRenderLoop() {
@@ -508,7 +510,7 @@
       state.focalIdx = fIdx;
       state.zoomFactor = cam.defaultFocal / 24;
     }
-    try { localStorage.setItem("amcam_v6_cam_id", cam.id); } catch { /* ignore */ }
+    try { localStorage.setItem("amcam_v7_cam_id", cam.id); } catch { /* ignore */ }
     syncUI();
     layoutViewfinder();
     renderNow();
@@ -519,11 +521,16 @@
   function syncUI() {
     const cam = getActiveCamera();
     activeCamChip.textContent = cam.shortName;
+    if (captureModeBtn) {
+      captureModeBtn.textContent = state.captureMode === "video" ? "VIDEO" : "PHOTO";
+      captureModeBtn.style.background = state.captureMode === "video" ? "rgba(255,59,48,0.28)" : "";
+      captureModeBtn.style.color = state.captureMode === "video" ? "#ff7a70" : "";
+    }
     activeCamIcon.src = cam.icon;
     activeCamIcon.alt = cam.name;
     updateRangefinderFrame();
     evPillText.textContent = state.evStep > 0 ? `+${state.evStep}` : String(state.evStep);
-    shutterBtn.classList.toggle("video-mode", cam.mode === "video");
+    shutterBtn.classList.toggle("video-mode", state.captureMode === "video");
 
     // Strip mode
     stage.classList.toggle("strip-wb-pad", state.stripMode === "wb-pad" && !state.stripCollapsed);
@@ -816,8 +823,7 @@
       showToast("Timer cancelled");
       return;
     }
-    const cam = getActiveCamera();
-    if (cam.mode === "video") {
+    if (state.captureMode === "video") {
       if (state.isRecording) stopRecording();
       else startRecording();
       return;
@@ -971,6 +977,16 @@
   }
 
   // Wire ALL Interactive Controls
+  if (captureModeBtn) {
+    captureModeBtn.addEventListener("click", () => {
+      if (state.isRecording) return;
+      haptic(6);
+      state.captureMode = state.captureMode === "photo" ? "video" : "photo";
+      syncUI();
+      showToast(state.captureMode === "video" ? "Video mode (4:3 / 16:9 W170 CCD)" : "Photo mode");
+    });
+  }
+
   moreMenuBtn.addEventListener("click", () => openSheet("profileSheet"));
   profileSheetBtn.addEventListener("click", () => openSheet("profileSheet"));
   camDrawerBtn.addEventListener("click", () => openSheet("cameraDrawer"));

@@ -15,21 +15,21 @@
     "16:9": { label: "16:9", aspect: 16 / 9 }
   };
 
-  // Exact defaults calibrated to user's reference collages
+  // Active Sony Cyber-shot DSC-W170 CCD default + flagship GRD R & FXN R
   const CAMERAS = [
     {
-      id: "ofm-r",
+      id: "w170",
       camIdx: 0,
-      name: "OFM R",
-      shortName: "OFM R",
+      name: "DSC-W170",
+      shortName: "W170",
       icon: "icons/cams/ofm-r.png",
       mode: "photo",
-      defaultRatio: "7:5",
-      defaultFocal: 35,
-      defaultEV: -2,
-      defaultWB: { temp: 5600, tint: -2 },
-      supportsFXN: true,
-      description: "Classic SLR film look with medium-high S-curve, subtle highlight halation, warm-neutral mids, and FXN / FXN 2 sub-profiles."
+      defaultRatio: "4:3",
+      defaultFocal: 28,
+      defaultEV: 0,
+      defaultWB: { temp: 5500, tint: 0 },
+      supportsFXN: false,
+      description: "2008 Sony Cyber-shot DSC-W170 1/2.5\" CCD — vertical magenta-white smear on bright lights, cyan-white halo, circular ghost flares, cool-teal shadows, harsh clipped whites & dynamic night noise."
     },
     {
       id: "grd-r",
@@ -83,7 +83,7 @@
   const FOCAL_STEPS = [24, 28, 35, 50];
 
   function getCameraById(id) {
-    return CAMERAS.find((c) => c.id === id) || CAMERAS.find((c) => c.id === "fxn-r");
+    return CAMERAS.find((c) => c.id === id) || CAMERAS[0];
   }
 
   window.AMCamRegistry = {
