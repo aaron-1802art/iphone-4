@@ -13,6 +13,7 @@
   const vfRegion = document.getElementById("vfRegion");
   const viewfinder = document.getElementById("viewfinder");
   const formatFrame = document.getElementById("formatFrame");
+  const rangefinderFrame = document.getElementById("rangefinderFrame");
   const focalReadout = document.getElementById("focalReadout");
   const activeCamChip = document.getElementById("activeCamChip");
   const videoEl = document.getElementById("cameraVideo");
@@ -160,9 +161,9 @@
     timerInterval: null
   };
 
-  // Restore saved camera/ratio safely
+  // Restore saved camera/ratio safely (v6 key ensures fresh calibrated defaults)
   try {
-    const savedCam = localStorage.getItem("amcam_active_id");
+    const savedCam = localStorage.getItem("amcam_v6_cam_id");
     if (savedCam) {
       const c = getCameraById(savedCam);
       state.camId = c.id;
@@ -170,6 +171,16 @@
       state.wbTemp = c.defaultWB.temp;
       state.wbTint = c.defaultWB.tint;
       state.evStep = c.defaultEV;
+      const fIdx = FOCAL_STEPS.indexOf(c.defaultFocal);
+      if (fIdx >= 0) state.focalIdx = fIdx;
+    } else {
+      const c = getCameraById("fxn-r");
+      state.camId = c.id;
+      state.ratioKey = c.defaultRatio;
+      state.wbTemp = c.defaultWB.temp;
+      state.wbTint = c.defaultWB.tint;
+      state.evStep = c.defaultEV;
+      state.focalIdx = FOCAL_STEPS.indexOf(c.defaultFocal);
     }
   } catch { /* ignore */ }
 
@@ -251,11 +262,29 @@
     return photoEngine;
   }
 
+  // Effective optical zoom factor derived from rangefinder focal length (24mm = 1.0x, 50mm = 2.08x)
+  function getEffectiveZoom() {
+    return Math.max(1.0, Math.min(2.5, state.zoomFactor));
+  }
+
+  // Smoothly update bright-line rangefinder frame & grid size to match current zoom/focal lens
+  function updateRangefinderFrame() {
+    const z = getEffectiveZoom();
+    const pct = Math.max(40, Math.min(100, 100 / z));
+    rangefinderFrame.style.width = `${pct.toFixed(2)}%`;
+    rangefinderFrame.style.height = `${pct.toFixed(2)}%`;
+    rangefinderFrame.classList.toggle("is-wide", z <= 1.02);
+    // Live optical focal readout (24mm..60mm)
+    const mm = Math.round(24 * z);
+    focalReadout.textContent = `${mm}mm`;
+    focalBtn.textContent = String(mm);
+  }
+
   // Dynamic viewport-accurate viewfinder sizing (never clips or overlaps on any phone!)
   function layoutViewfinder() {
     const rect = vfRegion.getBoundingClientRect();
     const availW = Math.max(180, rect.width - 32);
-    const availH = Math.max(160, rect.height - 34); // leaves room for 35mm label
+    const availH = Math.max(160, rect.height - 34); // leaves room for focal readout
     const targetAspect = getRatioAspect();
 
     let w = availW;
@@ -266,14 +295,17 @@
     }
     viewfinder.style.width = `${Math.round(w)}px`;
     viewfinder.style.height = `${Math.round(h)}px`;
+    updateRangefinderFrame();
   }
 
-  function getRenderOpts(timeSec) {
+  function getRenderOpts(timeSec, forCapture = false) {
     const cam = getActiveCamera();
     return {
       time: timeSec,
       mirror: !state.sampleMode && state.facingMode === "user",
-      zoom: state.hardwareZoom && !state.sampleMode ? 1.0 : state.zoomFactor,
+      // Live preview stays wide 1.0x while the white bright-line frame shrinks/expands around the crop;
+      // final captured photo/import applies exact bright-line zoom crop so preview & export match 100%!
+      zoom: forCapture ? getEffectiveZoom() : 1.0,
       exposureEV: getCurrentEV(),
       camIdx: cam.camIdx,
       fxnProfile: cam.supportsFXN ? state.fxnProfile : 0,
@@ -288,6 +320,21 @@
       focusY: 1.0 - state.focusY,
       focusStrength: state.focusStrength
     };
+  }
+
+  // Force an immediate single GPU render frame whenever any control changes (zero lag!)
+  function renderNow() {
+    if (!previewEngine.supported) return;
+    const src = getLiveSource();
+    if (!src) return;
+    const rect = viewfinder.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let outW = Math.max(320, Math.min(1080, Math.round(rect.width * dpr)));
+    let outH = Math.max(320, Math.round(outW / getRatioAspect()));
+    outW -= outW % 2;
+    outH -= outH % 2;
+    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(performance.now() * 0.001, false));
   }
 
   function getLiveSource() {
@@ -321,7 +368,7 @@
     outW -= outW % 2;
     outH -= outH % 2;
 
-    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(ts * 0.001));
+    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(ts * 0.001, false));
   }
 
   function startRenderLoop() {
@@ -457,11 +504,15 @@
     state.evStep = cam.defaultEV;
     state.frameBorder = Boolean(cam.defaultFrameBorder);
     const fIdx = FOCAL_STEPS.indexOf(cam.defaultFocal);
-    if (fIdx >= 0) state.focalIdx = fIdx;
-    try { localStorage.setItem("amcam_active_id", cam.id); } catch { /* ignore */ }
+    if (fIdx >= 0) {
+      state.focalIdx = fIdx;
+      state.zoomFactor = cam.defaultFocal / 24;
+    }
+    try { localStorage.setItem("amcam_v6_cam_id", cam.id); } catch { /* ignore */ }
     syncUI();
     layoutViewfinder();
-    showToast(`${cam.name} • ${cam.defaultRatio}`);
+    renderNow();
+    showToast(`${cam.name} • ${cam.defaultRatio} • ${cam.defaultWB.temp}K ${cam.defaultWB.tint}`);
   }
 
   // Sync Every UI Element to Current State
@@ -470,8 +521,7 @@
     activeCamChip.textContent = cam.shortName;
     activeCamIcon.src = cam.icon;
     activeCamIcon.alt = cam.name;
-    focalReadout.textContent = `${FOCAL_STEPS[state.focalIdx]}mm`;
-    focalBtn.textContent = String(FOCAL_STEPS[state.focalIdx]);
+    updateRangefinderFrame();
     evPillText.textContent = state.evStep > 0 ? `+${state.evStep}` : String(state.evStep);
     shutterBtn.classList.toggle("video-mode", cam.mode === "video");
 
@@ -614,7 +664,7 @@
     const eng = ensurePhotoEngine();
     if (eng && eng.supported) {
       eng.setDoubleExposureSource(state.doubleShotCanvas);
-      const ok = eng.render(source, srcW, srcH, outW, outH, getRenderOpts(performance.now() * 0.001));
+      const ok = eng.render(source, srcW, srcH, outW, outH, getRenderOpts(performance.now() * 0.001, true));
       if (ok) {
         return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.92));
       }
@@ -951,9 +1001,10 @@
   focalBtn.addEventListener("click", () => {
     haptic(6);
     state.focalIdx = (state.focalIdx + 1) % FOCAL_STEPS.length;
-    const zoomMap = { 24: 1.0, 28: 1.15, 35: 1.35, 50: 1.8 };
-    state.zoomFactor = zoomMap[FOCAL_STEPS[state.focalIdx]] || 1.0;
-    syncUI();
+    const mm = FOCAL_STEPS[state.focalIdx];
+    state.zoomFactor = mm / 24;
+    updateRangefinderFrame();
+    showToast(`Frame: ${mm}mm`);
   });
 
   evPillBtn.addEventListener("click", () => {
@@ -961,11 +1012,38 @@
     const cur = evStepsCycle.indexOf(state.evStep);
     state.evStep = evStepsCycle[(cur + 1) % evStepsCycle.length];
     syncUI();
+    renderNow();
   });
 
-  wbAutoBtn.addEventListener("click", () => { haptic(6); state.wbTemp = 5500; state.wbTint = 0; state.wbMode = "auto"; syncUI(); });
-  wbDaylightBtn.addEventListener("click", () => { haptic(6); state.wbTemp = 5500; state.wbTint = 0; state.wbMode = "daylight"; syncUI(); });
-  wbTungstenBtn.addEventListener("click", () => { haptic(6); state.wbTemp = 3200; state.wbTint = 0; state.wbMode = "tungsten"; syncUI(); });
+  wbAutoBtn.addEventListener("click", () => {
+    haptic(6);
+    const cam = getActiveCamera();
+    state.wbTemp = cam.defaultWB.temp;
+    state.wbTint = cam.defaultWB.tint;
+    state.wbMode = "auto";
+    syncUI();
+    renderNow();
+    showToast(`WB Auto: ${state.wbTemp}K ${state.wbTint}`);
+  });
+  wbDaylightBtn.addEventListener("click", () => {
+    haptic(6);
+    const cam = getActiveCamera();
+    state.wbTemp = 5500;
+    state.wbTint = cam.id === "grd-r" ? -8 : 0;
+    state.wbMode = "daylight";
+    syncUI();
+    renderNow();
+    showToast(`Daylight: 5500K ${state.wbTint}`);
+  });
+  wbTungstenBtn.addEventListener("click", () => {
+    haptic(6);
+    state.wbTemp = 3200;
+    state.wbTint = -2;
+    state.wbMode = "tungsten";
+    syncUI();
+    renderNow();
+    showToast("Tungsten: 3200K -2");
+  });
 
   importPhotoBtn.addEventListener("click", () => importFileInput.click());
   importFileInput.addEventListener("change", async (e) => {
@@ -1133,8 +1211,8 @@
     galleryIndex = t; renderHero(); animateCarouselTo(t);
   });
 
-  // Viewfinder Tap-to-Focus, Spot-EV Vertical Drag & Pinch-to-Zoom
-  let vfStartY = 0, vfStartEV = 0, vfDragging = false, vfPinchDist = 0, vfPinchZoom = 1;
+  // Viewfinder Tap-to-Focus, Spot-EV Vertical Drag & Pinch-to-Zoom (syncs bright-line frame live!)
+  let vfStartY = 0, vfStartEV = 0, vfDragging = false, vfPinchDist = 0, vfPinchZoom = 1, vfLastTouchMs = 0;
   function updateSpotEVVisual() {
     const pct = 50 - (state.spotEV / 2.0) * 40;
     exposureSun.style.top = `${pct}%`;
@@ -1162,9 +1240,11 @@
     focusHideTimeout = setTimeout(() => { focusControl.classList.remove("active", "dimmed"); focusActive = false; }, 3200);
   }
   viewfinder.addEventListener("touchstart", (e) => {
+    vfLastTouchMs = Date.now();
     if (e.touches.length === 2) {
       vfPinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       vfPinchZoom = state.zoomFactor;
+      rangefinderFrame.classList.add("is-pinching");
       return;
     }
     if (e.touches.length === 1 && !cameraStatus.contains(e.target)) {
@@ -1175,8 +1255,9 @@
     if (e.touches.length === 2 && vfPinchDist > 0) {
       e.preventDefault();
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-      state.zoomFactor = Math.max(1.0, Math.min(state.maxZoom, vfPinchZoom * (d / vfPinchDist)));
-      zoomBadge.hidden = false; zoomBadge.textContent = `${state.zoomFactor.toFixed(1)}x`;
+      state.zoomFactor = Math.max(1.0, Math.min(2.5, vfPinchZoom * (d / vfPinchDist)));
+      updateRangefinderFrame();
+      zoomBadge.hidden = false; zoomBadge.textContent = `${Math.round(24 * state.zoomFactor)}mm (${state.zoomFactor.toFixed(1)}x)`;
       clearTimeout(zoomTimeout); zoomTimeout = setTimeout(() => { zoomBadge.hidden = true; }, 1100);
       return;
     }
@@ -1188,20 +1269,33 @@
         focusControl.classList.add("adjusting");
         state.spotEV = Math.max(-2.0, Math.min(2.0, Math.round((vfStartEV + (-dy / 160) * 3.0) * 10) / 10));
         updateSpotEVVisual();
+        renderNow();
       }
     }
   }, { passive: false });
   viewfinder.addEventListener("touchend", (e) => {
-    if (e.touches.length < 2) vfPinchDist = 0;
+    if (e.touches.length < 2) {
+      vfPinchDist = 0;
+      rangefinderFrame.classList.remove("is-pinching");
+    }
     if (vfDragging) { vfDragging = false; focusControl.classList.remove("adjusting"); return; }
     if (e.changedTouches.length === 1 && !cameraStatus.contains(e.target)) {
       triggerFocus(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
     }
   }, { passive: true });
+  viewfinder.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    state.zoomFactor = Math.max(1.0, Math.min(2.5, state.zoomFactor - e.deltaY * 0.002));
+    updateRangefinderFrame();
+    zoomBadge.hidden = false; zoomBadge.textContent = `${Math.round(24 * state.zoomFactor)}mm (${state.zoomFactor.toFixed(1)}x)`;
+    clearTimeout(zoomTimeout); zoomTimeout = setTimeout(() => { zoomBadge.hidden = true; }, 1100);
+  }, { passive: false });
   viewfinder.addEventListener("click", (e) => {
+    if (Date.now() - vfLastTouchMs < 600) return;
     if (cameraStatus.contains(e.target)) return;
     triggerFocus(e.clientX, e.clientY);
   });
+  sampleImg.addEventListener("load", () => { if (state.sampleMode) renderNow(); });
 
   window.addEventListener("resize", layoutViewfinder);
   document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); else if (!state.sampleMode) initCamera(); });
@@ -1209,7 +1303,8 @@
     if (e.key === "Escape") { closeSheets(); closeViewer(); }
   });
 
-  // Boot AM Cam
+  // Boot AM Cam (zoom matches active camera's default focal lens immediately)
+  state.zoomFactor = (FOCAL_STEPS[state.focalIdx] || 35) / 24;
   buildCameraDrawer();
   syncUI();
   requestAnimationFrame(layoutViewfinder);

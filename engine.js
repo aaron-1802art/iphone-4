@@ -140,16 +140,17 @@
       return tint / tl;
     }
 
-    // Physical-feeling Kelvin & Tint balance (5500K / 0 tint = identity)
+    // Physical-feeling Kelvin & Tint balance (5500K / 0 tint = identity; negative tint shifts warm-olive/green)
     vec3 applyWhiteBalance(vec3 c, float tempK, float tint) {
       float k = clamp((tempK - 5500.0) / 3500.0, -1.0, 1.2);
       float t = clamp(tint / 10.0, -1.0, 1.0);
+      // Negative tint (-8 on GRD R reference) pushes toward lush warm olive-green; positive pushes magenta
       vec3 gains = vec3(
-        1.0 + k * 0.24 + t * 0.06,
-        1.0 - abs(t) * 0.04 - t * 0.10,
-        1.0 - k * 0.24 + t * 0.06
+        1.0 + k * 0.24 + max(0.0, t) * 0.08 - max(0.0, -t) * 0.03,
+        1.0 - t * 0.14,
+        1.0 - k * 0.24 + t * 0.10
       );
-      return max(c * lumMatch(clamp(gains, 0.65, 1.45)), vec3(0.0));
+      return max(c * lumMatch(clamp(gains, 0.62, 1.48)), vec3(0.0));
     }
 
     vec2 mapUV(vec2 uv) {
@@ -281,42 +282,85 @@
         vigStrength = 0.22;
 
       } else if (u_camIdx < 1.5) {
-        // 1: FXN R — Rangefinder color profile (crisp micro-contrast, rich film tones, FXN / FXN 2 sub-mode)
+        // 1: FXN R — Exact @jayel.mnop earthy olive-khaki café rangefinder collage
+        // Mossy-olive dark walls, muted forest-sage greens, warm oatmeal/bone-white highlights, toasted cedar woods
         float fxn2 = u_fxnProfile;
-        sharpAmt += mix(0.26, 0.14, fxn2);
+        sharpAmt += mix(0.22, 0.12, fxn2);
         col += (base - soft) * sharpAmt;
-        col += tightBloom * vec3(1.08, 1.02, 0.94) * mix(0.16, 0.22, fxn2);
-        col = mix(col, filmicCurve(col * mix(1.16, 1.06, fxn2)), mix(0.78, 0.56, fxn2));
+        // Soft creamy halation around café bulbs & iced-milk whites
+        col += tightBloom * vec3(1.06, 1.02, 0.90) * mix(0.18, 0.24, fxn2);
+        col += wideBloom * vec3(1.04, 0.98, 0.84) * 0.12;
+
+        // Filmic curve (FXN = punchier café depth; FXN 2 = smoother softer roll-off)
+        col = mix(col, filmicCurve(col * mix(1.16, 1.06, fxn2)), mix(0.76, 0.56, fxn2));
+
+        // 3-way olive-khaki shadows / earthy oatmeal mids / creamy bone-white highlights
         float fl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        vec3 fS = lumMatch(vec3(0.90, 0.97, 1.08));
-        vec3 fM = lumMatch(vec3(1.03, 1.01, 0.95));
-        vec3 fH = lumMatch(vec3(1.05, 1.01, 0.94));
-        float sw = 1.0 - smoothstep(0.02, 0.46, fl);
-        float hw = smoothstep(0.58, 0.95, fl);
-        col *= mix(vec3(1.0), fS * sw + fM * (1.0 - sw - hw) + fH * hw, mix(0.58, 0.44, fxn2));
-        float fSat = mix(1.10, 0.98, fxn2);
-        col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, fSat);
-        vec3 fFloor = mix(vec3(0.012, 0.014, 0.018), vec3(0.028, 0.028, 0.032), fxn2);
+        float fSw = 1.0 - smoothstep(0.02, 0.44, fl);
+        float fHw = smoothstep(0.56, 0.96, fl);
+        float fMw = clamp(1.0 - fSw - fHw, 0.0, 1.0);
+        vec3 fS = lumMatch(vec3(0.95, 1.05, 0.86)); // deep mossy-olive charcoal walls
+        vec3 fM = lumMatch(vec3(1.04, 1.03, 0.88)); // warm earthy oatmeal/khaki mids
+        vec3 fH = lumMatch(vec3(1.04, 1.01, 0.92)); // creamy bone-white highlights
+        col *= mix(vec3(1.0), fS * fSw + fM * fMw + fH * fHw, mix(0.68, 0.52, fxn2));
+
+        // Mute neon greens into rich café forest-sage cups/plants; enrich toasted woods
+        float fGreen = clamp((col.g - max(col.r, col.b)) * 2.4, 0.0, 1.0);
+        col = mix(col, col * vec3(0.84, 0.96, 0.92), fGreen * 0.58);
+        float fWarm = clamp((col.r - col.b) * 2.2, 0.0, 1.0) * smoothstep(0.08, 0.58, col.r);
+        col *= mix(vec3(1.0), vec3(1.08, 0.98, 0.88), fWarm * 0.42);
+
+        // Restrained editorial saturation (classic Dazz FXN R look — ~0.82)
+        float fSatL = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(vec3(fSatL), col, mix(0.84, 0.76, fxn2));
+
+        // Velvety dark-olive matte toe
+        vec3 fFloor = mix(vec3(0.018, 0.020, 0.014), vec3(0.032, 0.033, 0.026), fxn2);
         col = fFloor + col * (1.0 - fFloor);
-        grainScale = mix(0.016, 0.012, fxn2);
-        vigStrength = 0.16;
+        col = clamp(col, 0.0, 1.0);
+        col = mix(col, smoothstep(0.0, 1.0, col), mix(0.16, 0.08, fxn2));
+        grainScale = mix(0.020, 0.016, fxn2);
+        vigStrength = 0.24;
 
       } else if (u_camIdx < 2.5) {
-        // 2: GRD R — Street compact digital (punchy contrast, tight shadows, crisp sharpening, cool-slate cast)
-        sharpAmt += 0.42;
+        // 2: GRD R — Exact 5500K -8 reference collage (cabin lights, glowing windows, ruby-red bar)
+        // Deep espresso-olive night blacks, butter-gold bulb bloom, rich velvety ruby reds, crisp GR sharpness
+        sharpAmt += 0.34;
         col += (base - soft) * sharpAmt;
-        col = mix(col, filmicCurve(col * 1.24), 0.84);
+
+        // Luminous warm champagne-gold halation around glowing bulbs, fairy lights & windows
+        col += tightBloom * vec3(1.22, 1.04, 0.66) * 0.48;
+        col += wideBloom * vec3(1.18, 0.96, 0.54) * 0.34;
+
+        // Deep rich red velvet protection (Santa, red bar interior, wreath, doors)
+        float gRedDom = clamp((col.r - max(col.g, col.b)) * 2.5, 0.0, 1.0);
+        float gRedMask = smoothstep(0.08, 0.68, col.r) * gRedDom;
+
+        // High-density moody S-curve (sparkles pop cleanly against pitch-dark shadows)
+        col = mix(col, filmicCurve(col * 1.18), 0.80);
         col = clamp(col, 0.0, 1.0);
-        col = mix(col, smoothstep(0.0, 1.0, col), 0.28);
+        col = mix(col, smoothstep(0.0, 1.0, col), 0.22);
+
         float gl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        vec3 gS = lumMatch(vec3(0.86, 0.94, 1.08));
-        vec3 gH = lumMatch(vec3(1.00, 1.02, 1.04));
-        col *= mix(gS, gH, smoothstep(0.12, 0.84, gl));
-        col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 1.08);
-        vec3 gFloor = vec3(0.008, 0.010, 0.014);
+        float gSw = 1.0 - smoothstep(0.02, 0.40, gl);
+        float gHw = smoothstep(0.50, 0.94, gl);
+        float gMw = clamp(1.0 - gSw - gHw, 0.0, 1.0);
+        vec3 gS = lumMatch(vec3(1.02, 1.02, 0.82)); // deep warm espresso-olive shadows
+        vec3 gM = lumMatch(vec3(1.08, 1.01, 0.80)); // warm wood/brass midtones
+        vec3 gH = lumMatch(vec3(1.14, 1.04, 0.78)); // glowing butter-gold window highlights
+        col *= mix(vec3(1.0), gS * gSw + gM * gMw + gH * gHw, 0.66 * (1.0 - gRedMask * 0.55));
+
+        // Velvety ruby-crimson pop on reds (never neon orange)
+        col.r = clamp(col.r + gRedMask * 0.22, 0.0, 1.0);
+        col.g = max(0.0, col.g - gRedMask * 0.05);
+        col.b = max(0.0, col.b - gRedMask * 0.04);
+
+        float gSatL = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(vec3(gSatL), col, mix(1.04, 1.24, gRedMask));
+        vec3 gFloor = vec3(0.008, 0.008, 0.005); // pitch-rich velvety night floor
         col = gFloor + col * (1.0 - gFloor);
-        grainScale = 0.022;
-        vigStrength = 0.26;
+        grainScale = 0.020;
+        vigStrength = 0.28;
 
       } else if (u_camIdx < 3.5) {
         // 3: DQS — Disposable/toy snapshot (green/amber cast, soft corner falloff, heavier grain, mild barrel)

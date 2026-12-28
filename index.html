@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 
 <body>
@@ -52,13 +52,15 @@
             <canvas id="sensorCanvas"></canvas>
           </div>
 
-          <!-- Rule-of-thirds grid + amber '+' center reticle -->
-          <div class="rule-grid" id="ruleGrid" aria-hidden="true">
-            <span class="grid-line grid-v grid-v1"></span>
-            <span class="grid-line grid-v grid-v2"></span>
-            <span class="grid-line grid-h grid-h1"></span>
-            <span class="grid-line grid-h grid-h2"></span>
-            <span class="reticle-plus" aria-hidden="true"></span>
+          <!-- Dynamic Rangefinder Bright-Line Frame (scales smoothly with 24/28/35/50mm & pinch zoom) -->
+          <div class="rangefinder-frame" id="rangefinderFrame" aria-hidden="true">
+            <div class="rule-grid" id="ruleGrid">
+              <span class="grid-line grid-v grid-v1"></span>
+              <span class="grid-line grid-v grid-v2"></span>
+              <span class="grid-line grid-h grid-h1"></span>
+              <span class="grid-line grid-h grid-h2"></span>
+              <span class="reticle-plus"></span>
+            </div>
           </div>
 
           <!-- Status badges -->
@@ -443,9 +445,9 @@
     <div class="save-toast" id="saveToast" aria-live="polite"></div>
   </main>
 
-  <script src="cameras.js?v=5"></script>
-  <script src="engine.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="cameras.js?v=6"></script>
+  <script src="engine.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 
 </html>

@@ -1,6 +1,6 @@
-/* AM Cam — Camera Registry (Single Source of Truth)
+/* AM Cam — Camera Registry (3 Flagship 4K Cameras)
  * Each camera profile drives WebGL2 DSP uniforms, default aspect ratio,
- * focal length readout, film/video flag, WB defaults, and icon asset.
+ * focal length readout, film sub-profiles, WB defaults, and 4K icon asset.
  */
 (() => {
   "use strict";
@@ -11,27 +11,25 @@
     "4:3":  { label: "4:3",  aspect: 4 / 3 },
     "7:5":  { label: "7:5",  aspect: 7 / 5 },
     "3:4":  { label: "3:4",  aspect: 3 / 4 },
-    "4:5":  { label: "4:5",  aspect: 4 / 5 },
     "35mm": { label: "35mm", aspect: 3 / 2 },
     "16:9": { label: "16:9", aspect: 16 / 9 }
   };
 
-  // Our 3 flagship 4K cameras
+  // Exact defaults calibrated to user's reference collages
   const CAMERAS = [
     {
       id: "ofm-r",
       camIdx: 0,
       name: "OFM R",
       shortName: "OFM R",
-      badge: "β",
       icon: "icons/cams/ofm-r.png",
       mode: "photo",
       defaultRatio: "7:5",
       defaultFocal: 35,
-      defaultEV: -4,
-      defaultWB: { temp: 5600, tint: 0 },
+      defaultEV: -2,
+      defaultWB: { temp: 5600, tint: -2 },
       supportsFXN: true,
-      description: "Classic SLR film look with medium-high S-curve, subtle halation, warm-neutral mids, and FXN / FXN 2 sub-profiles."
+      description: "Classic SLR film look with medium-high S-curve, subtle highlight halation, warm-neutral mids, and FXN / FXN 2 sub-profiles."
     },
     {
       id: "grd-r",
@@ -40,12 +38,12 @@
       shortName: "GRD R",
       icon: "icons/cams/grd-r.png",
       mode: "photo",
-      defaultRatio: "4:3",
+      defaultRatio: "3:4",
       defaultFocal: 28,
       defaultEV: -2,
-      defaultWB: { temp: 5100, tint: 0 },
+      defaultWB: { temp: 5500, tint: -8 }, // Exact user reference screenshot: 5500K -8
       supportsFXN: false,
-      description: "Street compact digital with punchy local contrast, tight shadows, crisp sharpening, and cool-slate cast."
+      description: "Moody street & night compact with deep darks, butter-gold bulb glow, rich ruby reds, crisp GR bite, and 5500K -8 warmth."
     },
     {
       id: "fxn-r",
@@ -56,20 +54,20 @@
       mode: "photo",
       defaultRatio: "3:4",
       defaultFocal: 35,
-      defaultEV: -4,
-      defaultWB: { temp: 7500, tint: -4 },
+      defaultEV: -2,
+      defaultWB: { temp: 5600, tint: -4 }, // Calibrated to @jayel.mnop olive-khaki café collage
       supportsFXN: true,
-      description: "Rangefinder color profile with crisp micro-contrast, full Kelvin/tint XY pad, and FXN / FXN 2 sub-profiles."
+      description: "Earthy olive-khaki café rangefinder with muted forest greens, creamy bone whites, toasted woods, and FXN / FXN 2 sub-profiles."
     }
   ];
 
   // 5 Glowing WB / film-tone orb presets matching the expanded reference strip
   const WB_ORBS = [
-    { id: "auto",   label: "Auto",         temp: 5500, tint: 0,  css: "radial-gradient(circle at 50% 50%, #ffffff 34%, #e7f4ff 56%, #ffcf96 86%, transparent 100%)" },
-    { id: "warm",   label: "Soft Warm",    temp: 6400, tint: -1, css: "radial-gradient(circle at 50% 56%, #fffdf8 26%, #b6e0ff 54%, #ff9345 84%, transparent 100%)" },
-    { id: "sunset", label: "Golden Split", temp: 7100, tint: -3, css: "radial-gradient(circle at 50% 62%, #ffffff 18%, #6cc6ff 48%, #ff7a18 82%, transparent 100%)" },
-    { id: "amber",  label: "Amber Dusk",   temp: 7800, tint: -4, css: "radial-gradient(circle at 50% 66%, #fff6eb 14%, #3ba4ff 48%, #ff4d00 84%, transparent 100%)" },
-    { id: "vivid",  label: "Vivid Split",  temp: 8600, tint: -5, css: "radial-gradient(circle at 50% 68%, #ffffff 10%, #1d8bff 46%, #ff2e00 82%, transparent 100%)" }
+    { id: "auto",   label: "Auto",         temp: 5500, tint: -4, css: "radial-gradient(circle at 50% 50%, #ffffff 34%, #e7f4ff 56%, #ffcf96 86%, transparent 100%)" },
+    { id: "warm",   label: "Soft Warm",    temp: 6200, tint: -5, css: "radial-gradient(circle at 50% 56%, #fffdf8 26%, #b6e0ff 54%, #ff9345 84%, transparent 100%)" },
+    { id: "sunset", label: "Golden Split", temp: 6900, tint: -6, css: "radial-gradient(circle at 50% 62%, #ffffff 18%, #6cc6ff 48%, #ff7a18 82%, transparent 100%)" },
+    { id: "amber",  label: "Amber Dusk",   temp: 7500, tint: -8, css: "radial-gradient(circle at 50% 66%, #fff6eb 14%, #3ba4ff 48%, #ff4d00 84%, transparent 100%)" },
+    { id: "vivid",  label: "Vivid Split",  temp: 8400, tint: -9, css: "radial-gradient(circle at 50% 68%, #ffffff 10%, #1d8bff 46%, #ff2e00 82%, transparent 100%)" }
   ];
 
   // 4 Optical Lens / Filter Orbs in the Camera Dock Drawer
@@ -81,6 +79,7 @@
     { id: 4, name: "Prism CA",    css: "radial-gradient(circle at 36% 36%, #596066 0%, #14171a 60%, #050506 100%)" }
   ];
 
+  // Rangefinder bright-line focal lengths (24mm = full wide frame; higher = tighter bright-line frame)
   const FOCAL_STEPS = [24, 28, 35, 50];
 
   function getCameraById(id) {
