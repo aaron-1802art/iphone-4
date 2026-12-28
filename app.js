@@ -163,12 +163,20 @@
   let styleIdx = 0;
   const camOptions = [
     { idx: 0.0, tag: "dclassic", toast: "D classic • Signature CCD" },
-    { idx: 1.0, tag: "nt16",     toast: "NT16 • 2002 Night VGA" },
-    { idx: 2.0, tag: "s67",      toast: "S 67 • Golden Storm" },
-    { idx: 3.0, tag: "ccdr",     toast: "CCD R • Backlit Rose Flare" },
-    { idx: 4.0, tag: "ct2f",     toast: "CT2F • Teal Cinema" }
+    { idx: 1.0, tag: "grdr",     toast: "GRD R • 9031K Moody Night" },
+    { idx: 2.0, tag: "s67",      toast: "S 67 • Daily Retro Film" },
+    { idx: 3.0, tag: "hoga",     toast: "HOGA • Evening Bulb Glow" },
+    { idx: 4.0, tag: "nt16",     toast: "NT16 • Blue Hour Contrast" },
+    { idx: 5.0, tag: "fxnr",     toast: "FXN R • Universal Editorial" },
+    { idx: 6.0, tag: "fqsr",     toast: "FQS R • Sunny 35mm Film" },
+    { idx: 7.0, tag: "ccdr",     toast: "CCD R • Milky Skin Vibes" },
+    { idx: 8.0, tag: "ct2f",     toast: "CT2F • Teal & Amber Cinema" }
   ];
   let camIdx = 0;
+  try {
+    const saved = parseInt(localStorage.getItem("camera01_cam_idx"), 10);
+    if (!Number.isNaN(saved) && saved >= 0 && saved < camOptions.length) camIdx = saved;
+  } catch { /* ignore storage errors */ }
 
   const filterOptions = [
     { name: "FILTER", idx: 0.0, toast: "Filter: Off" },
@@ -1625,8 +1633,9 @@
     if (camera.isRecording) return;
     haptic(8);
     camIdx = Math.max(0, Math.min(camOptions.length - 1, nextIdx));
-    // Reset manual filter override when switching camera body so each camera renders pure
+    // Reset manual filter override when switching camera body so each camera renders its exact filter pure
     filterIdx = 0;
+    try { localStorage.setItem("camera01_cam_idx", String(camIdx)); } catch { /* ignore */ }
     camTiles.forEach((btn) => {
       const active = Number(btn.dataset.cam) === camIdx;
       btn.classList.toggle("active", active);
@@ -2117,6 +2126,11 @@
   timerWrap.classList.add("hidden-mode");
   micBtn.classList.add("hidden-mode");
   syncAllControlUI();
+  camTiles.forEach((btn) => {
+    const active = Number(btn.dataset.cam) === camIdx;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
   updateZoomPillOptions();
   updateExposureVisuals();
   updateFormatFrameLayout();

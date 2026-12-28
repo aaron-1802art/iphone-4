@@ -186,7 +186,7 @@
     uniform float u_nightBoost;    // 0.0 = off, 0.5 = auto low-light assist, 1.0 = night mode on
     uniform float u_styleIdx;      // 0 = CCD Signature, 1 = Warm Amber, 2 = Clean Natural
     uniform float u_filterIdx;     // 0 = Off, 1 = Mono, 2 = Cool Dusk, 3 = Faded Film, 4 = Vista Teal Cinema
-    uniform float u_camIdx;        // 0 = D classic, 1 = NT16, 2 = S 67, 3 = CCD R, 4 = CT2F (Vista)
+    uniform float u_camIdx;        // 0=D classic, 1=GRD R, 2=S 67, 3=HOGA, 4=NT16, 5=FXN R, 6=FQS R, 7=CCD R, 8=CT2F
     uniform vec2 u_stabOffset;
     uniform vec2 u_focusPoint;     // normalized (0..1) tapped focus point in screen UV
     uniform float u_focusStrength; // 0 = full frame natural, 1 = selective focus on tapped region
@@ -301,167 +301,257 @@
       // Helper: apply optional quick post-filter (MONO / COOL / FADE) on any camera
       // Camera branches (u_camIdx 1..4) run cleanly with zero contamination from D classic defaults.
 
-      // CAM 1 — NT16 (2002 Night Street / Early VGA Camcorder, media_1798432334674_3cdfc82f.jpg)
+      // CAM 1 — GRD R (9031K -5 moody warm tungsten night cinema: media_1798432892209_c51aaa09.jpg)
+      // Rich dark density, velvety red velvet couch pop, warm golden-amber food/bulbs/sparklers, crisp GR sharpness
       if (u_camIdx > 0.5 && u_camIdx < 1.5) {
-        // Early-2000s soft VGA sensor detail
-        vec2 vpx = 1.65 / max(u_texSize, vec2(1.0));
-        vec3 nSoft = (
-          texture(u_tex, clamp(uv + vec2( vpx.x, 0.0), 0.0, 1.0)).rgb +
-          texture(u_tex, clamp(uv + vec2(-vpx.x, 0.0), 0.0, 1.0)).rgb +
-          texture(u_tex, clamp(uv + vec2(0.0,  vpx.y), 0.0, 1.0)).rgb +
-          texture(u_tex, clamp(uv + vec2(0.0, -vpx.y), 0.0, 1.0)).rgb
-        ) * 0.25;
-        vec3 nc = mix(col, nSoft, 0.36);
+        vec3 gc = col + (base - soft) * 0.24;
+        // Moody dense exposure bias like GRD R -3.2 feel (bright lights & food still glow cleanly)
+        gc *= 0.80;
+        // 9031K warm golden-tungsten balance with subtle -5 tint
+        gc *= vec3(1.18, 0.99, 0.72);
+        // Glowing sparklers & warm café bulbs
+        gc += tightBloom * vec3(1.22, 0.98, 0.60) * mix(0.28, 0.58, nightFactor);
+        gc += wideBloom * vec3(1.16, 0.88, 0.44) * mix(0.18, 0.40, nightFactor);
 
-        // Warm dusty brown-sepia-ash asphalt vs blinding cool-lavender white headlights
-        float nl = dot(nc, vec3(0.2126, 0.7152, 0.0722));
-        float hiMask = smoothstep(0.62, 0.96, nl);
-        vec3 nShadow = lumMatch(vec3(1.10, 0.96, 0.92));
-        vec3 nMid = lumMatch(vec3(1.12, 0.98, 0.88));
-        vec3 nHigh = lumMatch(vec3(1.00, 0.98, 1.06));
-        nc *= mix(nShadow, nMid, smoothstep(0.05, 0.50, nl));
-        nc = mix(nc, nc * nHigh, hiMask * 0.6);
+        // Rich velvety crimson red pop (central perk sofa, terracotta, warm wood)
+        float gRedDom = clamp((gc.r - max(gc.g, gc.b)) * 2.4, 0.0, 1.0);
+        float gRedMask = smoothstep(0.08, 0.65, gc.r) * gRedDom;
+        gc.r = clamp(gc.r + gRedMask * 0.22, 0.0, 1.2);
+        gc.g = max(0.0, gc.g - gRedMask * 0.045);
+        gc.b = max(0.0, gc.b - gRedMask * 0.05);
 
-        // Blazing headlight / streetlamp white-violet glare + subtle horizontal wire flare
-        vec3 hFlareL = texture(u_bloomTex, vec2(clamp(v_uv.x - 0.06, 0.0, 1.0), v_uv.y)).rgb;
-        vec3 hFlareR = texture(u_bloomTex, vec2(clamp(v_uv.x + 0.06, 0.0, 1.0), v_uv.y)).rgb;
-        vec3 hFlare = (hFlareL + hFlareR) * 0.5;
-        float hPow = smoothstep(0.32, 0.88, dot(hFlare, vec3(0.333)));
-        nc += tightBloom * vec3(1.12, 1.04, 1.18) * mix(0.45, 0.88, nightFactor);
-        nc += wideBloom * vec3(1.18, 0.96, 1.12) * mix(0.26, 0.55, nightFactor);
-        nc += vec3(1.05, 0.98, 1.08) * hPow * mix(0.10, 0.24, nightFactor);
+        // Silky high-density filmic curve
+        gc = mix(gc, filmicCurve(gc * 1.18), 0.78);
+        float gl = dot(gc, vec3(0.2126, 0.7152, 0.0722));
+        vec3 gShad = lumMatch(vec3(1.08, 0.95, 0.76));
+        vec3 gHigh = lumMatch(vec3(1.12, 1.01, 0.80));
+        gc *= mix(gShad, gHigh, smoothstep(0.08, 0.78, gl));
 
-        // Soft blown highlights + dusty lifted low-light floor
-        nc = mix(nc, filmicCurve(nc * 1.18), 0.58);
-        float nSatL = dot(nc, vec3(0.2126, 0.7152, 0.0722));
-        nc = mix(vec3(nSatL), nc, 0.76);
-        vec3 vgaFloor = vec3(0.048, 0.039, 0.036);
-        nc = vgaFloor + nc * (1.0 - vgaFloor);
+        float gSatL = dot(gc, vec3(0.2126, 0.7152, 0.0722));
+        gc = mix(vec3(gSatL), gc, mix(1.12, 1.28, gRedMask));
+        vec3 gFloor = vec3(0.012, 0.008, 0.005);
+        gc = gFloor + gc * (1.0 - gFloor);
+        gc = mix(clamp(gc, 0.0, 1.0), smoothstep(0.0, 1.0, clamp(gc, 0.0, 1.0)), 0.14);
 
-        // Coarse organic 2002 night-ISO luminance + subtle chroma noise
-        vec2 cUV = floor(v_uv * u_outSize * 0.55);
-        float ng1 = hash(cUV + fract(u_time * 23.17) * 197.3) - 0.5;
-        float ng2 = hash(cUV + vec2(37.1, 11.9) + fract(u_time * 13.71) * 141.9) - 0.5;
-        float ng3 = hash(cUV + vec2(83.4, 59.2) + fract(u_time * 9.43) * 88.1) - 0.5;
-        float nMask = mix(1.0, 0.22, smoothstep(0.12, 0.82, nSatL));
-        nc += mix(vec3(ng1), vec3(ng1, ng2, ng3), 0.34) * mix(0.045, 0.078, nightFactor) * nMask;
+        vec2 ggUV = floor(v_uv * u_outSize);
+        float gn = hash(ggUV + fract(u_time * 19.1) * 171.7) - 0.5;
+        gc += vec3(gn * mix(0.012, 0.022, nightFactor) * mix(0.85, 0.18, smoothstep(0.1, 0.8, gSatL)));
+        gc *= clamp(1.0 - smoothstep(0.26, 0.98, dist2 * 1.75) * 0.24, 0.72, 1.0);
 
-        // Subtle vignette
-        float nVig = 1.0 - smoothstep(0.28, 1.0, dist2 * 1.55) * 0.22;
-        nc *= clamp(nVig, 0.74, 1.0);
-
-        outColor = vec4(clamp(nc, 0.0, 1.0), 1.0);
+        outColor = vec4(clamp(gc, 0.0, 1.0), 1.0);
         return;
       }
 
-      // CAM 2 — S 67 (Golden Rain / Olive-Amber Storm Sunset, media_1798432340431_212538b8.jpg)
+      // CAM 2 — S 67 (Classic retro medium-format daily life/food/still life: media_1798432874280_8a1a0b32.jpg top)
+      // Clean airy creamy window highlights, warm espresso-brown/olive matte shadows, clear crisp texture
       if (u_camIdx >= 1.5 && u_camIdx < 2.5) {
-        vec3 sc = col;
+        vec3 sc = col + (base - soft) * 0.16;
+        sc += tightBloom * vec3(1.04, 1.02, 0.96) * 0.18;
+        sc = mix(sc, filmicCurve(sc * 1.08), 0.68);
 
-        // Lush olive-brass / golden-yellow atmospheric sunlight bloom & wet-street haze
-        vec3 brassBloom = vec3(1.18, 1.08, 0.56);
-        sc += tightBloom * brassBloom * mix(0.42, 0.62, 1.0 - nightFactor);
-        sc += wideBloom * vec3(1.12, 1.02, 0.48) * mix(0.38, 0.52, 1.0 - nightFactor);
-
-        // Preserve iconic crimson STOP-sign red before olive-gold grading
-        float sRedDom = clamp((sc.r - max(sc.g, sc.b)) * 2.6, 0.0, 1.0);
-        float sRedMask = smoothstep(0.14, 0.68, sc.r) * sRedDom;
-
-        // Balanced high-contrast storm curve (deep silhouette trees + glowing brass skies)
-        sc = mix(sc, filmicCurve(sc * 1.14), 0.74);
-
-        // Olive-gold highlights & mids, deep warm charcoal-olive shadows
         float sl = dot(sc, vec3(0.2126, 0.7152, 0.0722));
-        float sShad = 1.0 - smoothstep(0.02, 0.42, sl);
-        float sHigh = smoothstep(0.48, 0.94, sl);
+        float sShad = 1.0 - smoothstep(0.04, 0.44, sl);
+        float sHigh = smoothstep(0.56, 0.96, sl);
         float sMid = clamp(1.0 - sShad - sHigh, 0.0, 1.0);
-        vec3 oShadow = lumMatch(vec3(0.98, 0.98, 0.78));
-        vec3 oMid = lumMatch(vec3(1.08, 1.05, 0.68));
-        vec3 oHigh = lumMatch(vec3(1.14, 1.08, 0.76));
-        vec3 oGrade = oShadow * sShad + oMid * sMid + oHigh * sHigh;
-        sc *= mix(vec3(1.0), oGrade, 0.84 * (1.0 - sRedMask * 0.78));
+        vec3 sTintS = lumMatch(vec3(1.04, 0.99, 0.90)); // neutral warm charcoal-brown
+        vec3 sTintM = lumMatch(vec3(1.02, 1.01, 0.95)); // clean classic film mids
+        vec3 sTintH = lumMatch(vec3(1.03, 1.02, 0.98)); // soft airy cream whites
+        sc *= mix(vec3(1.0), sTintS * sShad + sTintM * sMid + sTintH * sHigh, 0.48);
 
-        // Signature vivid crimson red pop (STOP sign against olive-gold storm sky!)
-        sc.r = clamp(sc.r + sRedMask * 0.22, 0.0, 1.0);
-        sc.g = max(0.0, sc.g - sRedMask * 0.06);
-        sc.b = max(0.0, sc.b - sRedMask * 0.05);
-
-        // Moderate organic saturation + deep velvety olive-black toe
         float sSatL = dot(sc, vec3(0.2126, 0.7152, 0.0722));
-        sc = mix(vec3(sSatL), sc, mix(0.88, 1.24, sRedMask));
-        vec3 oliveFloor = vec3(0.011, 0.012, 0.006);
-        sc = oliveFloor + sc * (1.0 - oliveFloor);
-        sc = clamp(sc, 0.0, 1.0);
-        sc = mix(sc, smoothstep(0.0, 1.0, sc), 0.16);
+        sc = mix(vec3(sSatL), sc, 0.90);
+        vec3 sFloor = vec3(0.022, 0.020, 0.017); // refined matte film toe
+        sc = sFloor + sc * (1.0 - sFloor);
+        sc = mix(clamp(sc, 0.0, 1.0), smoothstep(0.0, 1.0, clamp(sc, 0.0, 1.0)), 0.10);
 
-        // Fine film grain & subtle moody corner vignette
         vec2 sgUV = floor(v_uv * u_outSize);
         float sn = hash(sgUV + fract(u_time * 15.7) * 141.3) - 0.5;
-        sc += vec3(sn * mix(0.012, 0.022, nightFactor) * mix(0.85, 0.18, smoothstep(0.1, 0.8, sSatL)));
-        float sVig = 1.0 - smoothstep(0.22, 0.94, dist2 * 1.85) * 0.30;
-        sc *= clamp(sVig, 0.66, 1.0);
+        sc += vec3(sn * 0.016 * mix(0.8, 0.22, smoothstep(0.1, 0.85, sSatL)));
+        sc *= clamp(1.0 - smoothstep(0.28, 1.0, dist2 * 1.55) * 0.18, 0.78, 1.0);
 
         outColor = vec4(clamp(sc, 0.0, 1.0), 1.0);
         return;
       }
 
-      // CAM 3 — CCD R (2004 Backlit Dream / Rose-Flare 6MP CCD, media_1798432347509_81516857.jpg)
+      // CAM 3 — HOGA (Holga evening/night/sunset/concert: media_1798432874280_8a1a0b32.jpg middle)
+      // Deep moody espresso-olive darks, glowing warm filament bulb halation, classic soft toy vignette
       if (u_camIdx >= 2.5 && u_camIdx < 3.5) {
-        // Dreamy 2004 compact CCD optical softness
-        vec2 cpx = 1.35 / max(u_texSize, vec2(1.0));
-        vec3 cSoft = (
-          texture(u_tex, clamp(uv + vec2( cpx.x,  cpx.y), 0.0, 1.0)).rgb +
-          texture(u_tex, clamp(uv + vec2(-cpx.x,  cpx.y), 0.0, 1.0)).rgb +
-          texture(u_tex, clamp(uv + vec2( cpx.x, -cpx.y), 0.0, 1.0)).rgb +
-          texture(u_tex, clamp(uv + vec2(-cpx.x, -cpx.y), 0.0, 1.0)).rgb
+        vec2 hpx = 1.15 / max(u_texSize, vec2(1.0));
+        vec3 hSoft = (
+          texture(u_tex, clamp(uv + vec2( hpx.x,  hpx.y), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2(-hpx.x,  hpx.y), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2( hpx.x, -hpx.y), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2(-hpx.x, -hpx.y), 0.0, 1.0)).rgb
         ) * 0.25;
-        vec3 cc = mix(col, cSoft, 0.28);
+        vec3 hc = mix(col, hSoft, mix(0.18, 0.34, clamp(dist2 * 2.2, 0.0, 1.0)));
 
-        // Blazing pink-magenta-violet backlit sky bloom & dreamy cyan-blue atmospheric veil
-        vec3 pinkBloom = vec3(1.26, 0.78, 1.18);
-        vec3 skyBloom = vec3(0.88, 1.02, 1.28);
-        cc += tightBloom * mix(skyBloom, pinkBloom, 0.58) * 0.56;
-        cc += wideBloom * pinkBloom * 0.44;
+        // Warm filament lamp glow & amber halation
+        hc += tightBloom * vec3(1.20, 0.98, 0.62) * mix(0.32, 0.64, nightFactor);
+        hc += wideBloom * vec3(1.16, 0.90, 0.48) * mix(0.22, 0.48, nightFactor);
+        hc = mix(hc, filmicCurve(hc * 1.06), 0.74);
 
-        // Soft milky low-contrast tone curve
-        cc = mix(cc, filmicCurve(cc * 1.12), 0.62);
+        float hl = dot(hc, vec3(0.2126, 0.7152, 0.0722));
+        vec3 hShad = lumMatch(vec3(1.04, 1.00, 0.86));
+        vec3 hHigh = lumMatch(vec3(1.12, 1.02, 0.80));
+        hc *= mix(hShad, hHigh, smoothstep(0.08, 0.82, hl));
 
-        // Cool blue-lavender lifted shadows + pastel warm-rose sunlit highlights
+        float hSatL = dot(hc, vec3(0.2126, 0.7152, 0.0722));
+        hc = mix(vec3(hSatL), hc, 0.84);
+        vec3 hFloor = vec3(0.024, 0.021, 0.016);
+        hc = hFloor + hc * (1.0 - hFloor);
+
+        vec2 hgUV = floor(v_uv * u_outSize);
+        float hn = hash(hgUV + fract(u_time * 13.3) * 129.1) - 0.5;
+        hc += vec3(hn * mix(0.018, 0.030, nightFactor) * mix(0.9, 0.2, smoothstep(0.1, 0.85, hSatL)));
+        // Signature gentle Holga toy-camera edge falloff
+        hc *= clamp(1.0 - smoothstep(0.18, 0.92, dist2 * 1.95) * 0.42, 0.54, 1.0);
+
+        outColor = vec4(clamp(hc, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // CAM 4 — NT16 (Blue Hour: media_1798432874280_8a1a0b32.jpg bottom)
+      // Strong light/shadow contrast, deep cool blue-green shadows, glowing warm peach/apricot florals & sunset highlights
+      if (u_camIdx >= 3.5 && u_camIdx < 4.5) {
+        vec3 nc = col;
+        float nWarm = clamp((nc.r - nc.b * 0.9) * 2.5, 0.0, 1.0) * smoothstep(0.08, 0.35, nc.r);
+        nc += tightBloom * vec3(1.14, 0.96, 0.72) * mix(0.22, 0.42, nightFactor);
+        nc = mix(nc, filmicCurve(nc * 1.18), 0.78);
+
+        float nl = dot(nc, vec3(0.2126, 0.7152, 0.0722));
+        float nShad = 1.0 - smoothstep(0.04, 0.42, nl);
+        float nHigh = smoothstep(0.50, 0.94, nl);
+        float nMid = clamp(1.0 - nShad - nHigh, 0.0, 1.0);
+        vec3 bShad = lumMatch(vec3(0.76, 0.96, 1.14)); // deep cool blue-green shadow
+        vec3 bMid = lumMatch(vec3(0.92, 1.00, 1.04));
+        vec3 bHigh = lumMatch(vec3(1.14, 1.01, 0.80)); // warm golden-peach sunlit florals
+        nc *= mix(vec3(1.0), bShad * nShad + bMid * nMid + bHigh * nHigh, mix(0.68, 0.82, 1.0 - nWarm * 0.55));
+        nc *= mix(vec3(1.0), lumMatch(vec3(1.16, 1.00, 0.76)), nWarm * 0.52);
+
+        float nSatL = dot(nc, vec3(0.2126, 0.7152, 0.0722));
+        nc = mix(vec3(nSatL), nc, mix(1.06, 1.24, nWarm));
+        vec3 bFloor = vec3(0.008, 0.015, 0.018);
+        nc = bFloor + nc * (1.0 - bFloor);
+        nc = mix(clamp(nc, 0.0, 1.0), smoothstep(0.0, 1.0, clamp(nc, 0.0, 1.0)), 0.16);
+
+        vec2 ngUV = floor(v_uv * u_outSize);
+        float nn = hash(ngUV + fract(u_time * 17.9) * 161.3) - 0.5;
+        nc += vec3(nn * 0.015 * mix(0.85, 0.2, smoothstep(0.1, 0.85, nSatL)));
+        nc *= clamp(1.0 - smoothstep(0.24, 0.96, dist2 * 1.75) * 0.24, 0.72, 1.0);
+
+        outColor = vec4(clamp(nc, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // CAM 5 — FXN R (Universal Filter: media_1798432880314_23cb2bca.jpg top)
+      // Cool crisp steel-blue / cyan-slate train tones, lifted matte charcoal blacks, clean natural skin
+      if (u_camIdx >= 4.5 && u_camIdx < 5.5) {
+        vec3 fc = col + (base - soft) * 0.20;
+        float fSkin = clamp((fc.r - fc.b) * 2.2, 0.0, 1.0) * smoothstep(0.18, 0.70, fc.r) * (1.0 - smoothstep(0.35, 0.85, fc.r - fc.g));
+        fc = mix(fc, filmicCurve(fc * 1.12), 0.72);
+
+        float fl = dot(fc, vec3(0.2126, 0.7152, 0.0722));
+        float fShad = 1.0 - smoothstep(0.04, 0.48, fl);
+        float fHigh = smoothstep(0.56, 0.96, fl);
+        float fMid = clamp(1.0 - fShad - fHigh, 0.0, 1.0);
+        vec3 uShad = lumMatch(vec3(0.86, 0.95, 1.12)); // steel-blue slate shadows
+        vec3 uMid = lumMatch(vec3(0.91, 0.99, 1.08));  // cool editorial mids
+        vec3 uHigh = lumMatch(vec3(1.02, 1.02, 0.98)); // crisp neutral whites
+        fc *= mix(vec3(1.0), uShad * fShad + uMid * fMid + uHigh * fHigh, 0.62 * (1.0 - fSkin * 0.72));
+
+        float fSatL = dot(fc, vec3(0.2126, 0.7152, 0.0722));
+        fc = mix(vec3(fSatL), fc, mix(0.84, 1.02, fSkin));
+        vec3 uFloor = vec3(0.024, 0.026, 0.032); // clean matte charcoal black
+        fc = uFloor + fc * (1.0 - uFloor);
+        fc = mix(clamp(fc, 0.0, 1.0), smoothstep(0.0, 1.0, clamp(fc, 0.0, 1.0)), 0.14);
+
+        vec2 fgUV = floor(v_uv * u_outSize);
+        float fn = hash(fgUV + fract(u_time * 16.5) * 149.3) - 0.5;
+        fc += vec3(fn * 0.014 * mix(0.8, 0.2, smoothstep(0.1, 0.85, fSatL)));
+        fc *= clamp(1.0 - smoothstep(0.28, 1.0, dist2 * 1.55) * 0.16, 0.80, 1.0);
+
+        outColor = vec4(clamp(fc, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // CAM 6 — FQS R (Sunny Days 35mm disposable film: media_1798432880314_23cb2bca.jpg middle)
+      // Signature Fuji sage-mint green midtones, creamy warm backlit sunlight, olive-brown film toe & grain
+      if (u_camIdx >= 5.5 && u_camIdx < 6.5) {
+        vec3 qc = col;
+        qc += tightBloom * vec3(1.10, 1.06, 0.92) * 0.24;
+        qc += wideBloom * vec3(1.06, 1.04, 0.86) * 0.16;
+        qc = mix(qc, filmicCurve(qc * 1.10), 0.72);
+
+        float ql = dot(qc, vec3(0.2126, 0.7152, 0.0722));
+        float qShad = 1.0 - smoothstep(0.04, 0.44, ql);
+        float qHigh = smoothstep(0.56, 0.96, ql);
+        float qMid = clamp(1.0 - qShad - qHigh, 0.0, 1.0);
+        vec3 qTintS = lumMatch(vec3(0.96, 1.02, 0.88)); // classic Fuji olive-brown shadows
+        vec3 qTintM = lumMatch(vec3(0.90, 1.08, 0.96)); // unmistakable sage-mint midtones
+        vec3 qTintH = lumMatch(vec3(1.08, 1.03, 0.90)); // warm creamy sunlit highlights
+        qc *= mix(vec3(1.0), qTintS * qShad + qTintM * qMid + qTintH * qHigh, 0.58);
+
+        float qSatL = dot(qc, vec3(0.2126, 0.7152, 0.0722));
+        qc = mix(vec3(qSatL), qc, 0.94);
+        vec3 qFloor = vec3(0.022, 0.024, 0.018);
+        qc = qFloor + qc * (1.0 - qFloor);
+
+        // Authentic 35mm disposable grain
+        vec2 qgUV = floor(v_uv * u_outSize * 0.85);
+        float qn = hash(qgUV + fract(u_time * 18.7) * 167.9) - 0.5;
+        qc += vec3(qn * 0.026 * mix(0.88, 0.24, smoothstep(0.1, 0.85, qSatL)));
+        qc *= clamp(1.0 - smoothstep(0.26, 0.98, dist2 * 1.65) * 0.20, 0.76, 1.0);
+
+        outColor = vec4(clamp(qc, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // CAM 7 — CCD R (Very CCD Vibes: media_1798432880314_23cb2bca.jpg bottom)
+      // Built-in gentle skin smoothing, luminous cool milky-white skin effect, airy meadow greens & pale cyan sky
+      if (u_camIdx >= 6.5 && u_camIdx < 7.5) {
+        // Gentle edge-preserving skin smoothing inside mid-bright warm skin zones
+        vec2 spx = 1.6 / max(u_texSize, vec2(1.0));
+        vec3 sSmooth = (
+          texture(u_tex, clamp(uv + vec2( spx.x,  0.0), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2(-spx.x,  0.0), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2( 0.0,  spx.y), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2( 0.0, -spx.y), 0.0, 1.0)).rgb
+        ) * 0.25;
+        float diffL = abs(dot(col - sSmooth, vec3(0.333)));
+        float edgeSafe = 1.0 - smoothstep(0.03, 0.14, diffL);
+        float skinMask = clamp((col.r - col.b) * 2.0, 0.0, 1.0) * smoothstep(0.22, 0.82, col.r);
+        vec3 cc = mix(col, sSmooth, edgeSafe * (0.35 + skinMask * 0.45));
+
+        // Luminous cool milky-white skin & highlight lift
+        cc += tightBloom * vec3(0.96, 1.02, 1.10) * 0.26;
+        cc = mix(cc, filmicCurve(cc * 1.16), 0.62);
+        cc *= mix(vec3(1.0), lumMatch(vec3(0.98, 1.02, 1.08)), skinMask * 0.48);
+
         float cl = dot(cc, vec3(0.2126, 0.7152, 0.0722));
-        float cShad = 1.0 - smoothstep(0.04, 0.48, cl);
+        float cShad = 1.0 - smoothstep(0.04, 0.46, cl);
         float cHigh = smoothstep(0.54, 0.96, cl);
         float cMid = clamp(1.0 - cShad - cHigh, 0.0, 1.0);
-        vec3 rShadow = lumMatch(vec3(0.82, 0.90, 1.26));
-        vec3 rMid = lumMatch(vec3(0.96, 1.02, 1.06));
-        vec3 rHigh = lumMatch(vec3(1.12, 0.98, 1.12));
-        cc *= mix(vec3(1.0), rShadow * cShad + rMid * cMid + rHigh * cHigh, 0.62);
+        vec3 cTintS = lumMatch(vec3(0.86, 0.98, 1.06));
+        vec3 cTintM = lumMatch(vec3(0.92, 1.04, 1.02));
+        vec3 cTintH = lumMatch(vec3(0.99, 1.01, 1.06)); // airy cool white glow
+        cc *= mix(vec3(1.0), cTintS * cShad + cTintM * cMid + cTintH * cHigh, 0.56);
 
-        // Subtle warm rose-coral optical flare veil drifting from upper-right sunlit corner
-        float flareDist = length(v_uv - vec2(0.84, 0.80));
-        float flareEnergy = clamp(dot(wideBloom, vec3(0.333)) * 1.9 + 0.14, 0.0, 1.0);
-        float rightVeil = (1.0 - smoothstep(0.06, 0.66, flareDist)) * flareEnergy;
-        float topGlow = (1.0 - smoothstep(0.0, 0.55, length(v_uv - vec2(0.72, 0.90)))) * flareEnergy;
-        // Whisper-subtle horizontal CCD micro-scanlines inside the sunlit flare veil
-        float scanLine = 0.88 + 0.12 * sin(v_uv.y * u_outSize.y * 1.45);
-        cc += vec3(0.56, 0.14, 0.22) * rightVeil * 0.42 * scanLine;
-        cc += vec3(0.46, 0.26, 0.62) * topGlow * 0.34;
+        float cSatL = dot(cc, vec3(0.2126, 0.7152, 0.0722));
+        cc = mix(vec3(cSatL), cc, 0.88);
+        vec3 cFloor = vec3(0.022, 0.030, 0.034);
+        cc = cFloor + cc * (1.0 - cFloor);
 
-        // Milky lavender-slate lifted black toe
-        vec3 lavFloor = vec3(0.046, 0.050, 0.094);
-        cc = lavFloor + cc * (1.0 - lavFloor);
-
-        // Gentle CCD grain
-        vec2 rgUV = floor(v_uv * u_outSize);
-        float rn = hash(rgUV + fract(u_time * 18.23) * 163.7) - 0.5;
-        cc += vec3(rn * 0.018 * mix(0.8, 0.2, smoothstep(0.1, 0.8, cl)));
+        vec2 cgUV = floor(v_uv * u_outSize);
+        float cn = hash(cgUV + fract(u_time * 18.23) * 163.7) - 0.5;
+        cc += vec3(cn * 0.015 * mix(0.75, 0.2, smoothstep(0.1, 0.8, cSatL)));
 
         outColor = vec4(clamp(cc, 0.0, 1.0), 1.0);
         return;
       }
 
-      // CAM 4 — CT2F / Dedicated @ianovista Rainy Teal & Amber Cinema branch (camIdx == 4.0 OR filterIdx == 4.0)
+      // CAM 8 — CT2F / Dedicated @ianovista Rainy Teal & Amber Cinema branch (camIdx == 8.0 OR filterIdx == 4.0)
       // Bypasses warm tungsten CCD balance, espresso tint, and vertical smear completely.
-      if (u_camIdx >= 3.5 || u_filterIdx >= 3.5) {
+      if (u_camIdx >= 7.5 || u_filterIdx >= 3.5) {
         // Use focus-aware frame with crisp wet pavement/reflection detail
         vec3 vc = col;
 
