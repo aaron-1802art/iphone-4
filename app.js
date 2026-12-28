@@ -92,6 +92,7 @@
   const sheetResTop = document.getElementById("sheetResTop");
   const sheetResSub = document.getElementById("sheetResSub");
   const sheetResLabel = document.getElementById("sheetResLabel");
+  const camTiles = Array.from(document.querySelectorAll(".cam-tile"));
 
   const modeTrack = document.getElementById("modeTrack");
   const modeItems = Array.from(document.querySelectorAll(".mode-item"));
@@ -160,6 +161,15 @@
     { name: "NATURAL", idx: 2.0, toast: "Style: Clean Natural" }
   ];
   let styleIdx = 0;
+  const camOptions = [
+    { idx: 0.0, tag: "dclassic", toast: "D classic • Signature CCD" },
+    { idx: 1.0, tag: "nt16",     toast: "NT16 • 2002 Night VGA" },
+    { idx: 2.0, tag: "s67",      toast: "S 67 • Golden Storm" },
+    { idx: 3.0, tag: "ccdr",     toast: "CCD R • Backlit Rose Flare" },
+    { idx: 4.0, tag: "ct2f",     toast: "CT2F • Teal Cinema" }
+  ];
+  let camIdx = 0;
+
   const filterOptions = [
     { name: "FILTER", idx: 0.0, toast: "Filter: Off" },
     { name: "VISTA", idx: 4.0, toast: "Filter: Teal Cinema (Vista)" },
@@ -620,6 +630,7 @@
       nightBoost: nightOptions[nightIdx].boost,
       styleIdx: styleOptions[styleIdx].idx,
       filterIdx: filterOptions[filterIdx].idx,
+      camIdx: camOptions[camIdx].idx,
       stabX: gyroActive ? stabX : 0,
       stabY: gyroActive ? stabY : 0,
       focusX: camera.focusX,
@@ -981,6 +992,7 @@
         nightBoost: nightOptions[nightIdx].boost,
         styleIdx: styleOptions[styleIdx].idx,
         filterIdx: filterOptions[filterIdx].idx,
+        camIdx: camOptions[camIdx].idx,
         focusX: camera.focusX,
         focusY: 1.0 - camera.focusY,
         focusStrength: Math.max(camera.targetFocusStrength, depthOptions[depthIdx].val)
@@ -1608,6 +1620,25 @@
     syncAllControlUI();
     showToast(resOptions[resIdx].toast);
   }
+
+  function setCameraLook(nextIdx) {
+    if (camera.isRecording) return;
+    haptic(8);
+    camIdx = Math.max(0, Math.min(camOptions.length - 1, nextIdx));
+    // Reset manual filter override when switching camera body so each camera renders pure
+    filterIdx = 0;
+    camTiles.forEach((btn) => {
+      const active = Number(btn.dataset.cam) === camIdx;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    syncAllControlUI();
+    showToast(camOptions[camIdx].toast);
+  }
+
+  camTiles.forEach((btn) => {
+    btn.addEventListener("click", () => setCameraLook(Number(btn.dataset.cam)));
+  });
 
   // Event Listeners
   flashBtn.addEventListener("click", cycleFlash);

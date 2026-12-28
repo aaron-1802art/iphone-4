@@ -186,6 +186,7 @@
     uniform float u_nightBoost;    // 0.0 = off, 0.5 = auto low-light assist, 1.0 = night mode on
     uniform float u_styleIdx;      // 0 = CCD Signature, 1 = Warm Amber, 2 = Clean Natural
     uniform float u_filterIdx;     // 0 = Off, 1 = Mono, 2 = Cool Dusk, 3 = Faded Film, 4 = Vista Teal Cinema
+    uniform float u_camIdx;        // 0 = D classic, 1 = NT16, 2 = S 67, 3 = CCD R, 4 = CT2F (Vista)
     uniform vec2 u_stabOffset;
     uniform vec2 u_focusPoint;     // normalized (0..1) tapped focus point in screen UV
     uniform float u_focusStrength; // 0 = full frame natural, 1 = selective focus on tapped region
@@ -214,6 +215,7 @@
       return clamp(r, 0.0, 1.0);
     }
 
+    // Creamy filmic highlight roll-off (matches glowing yellow-cream tree & streetlamps)
     // Balanced filmic highlight roll-off (normalized so whites stay crisp & creamy instead of dull 0.80 grey)
     vec3 filmicCurve(vec3 x) {
       const float a = 2.51;
@@ -221,6 +223,7 @@
       const float c = 2.43;
       const float d = 0.59;
       const float e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
       vec3 mapped = (x * (a * x + b)) / (x * (c * x + d) + e);
       // Normalized against white point 1.85 (0.9055) so bright whites stay crisp & balanced
       return clamp(mapped / 0.9055, 0.0, 1.0);
@@ -241,14 +244,18 @@
       float sceneLuma = scene.a;
       float nightFactor = 1.0 - smoothstep(0.16, 0.52, sceneLuma);
 
+      // 1. Subtle early-2000s camcorder RGB chroma offset (very slight horizontal bleed)
+      vec2 chOff = vec2(1.15 / max(u_outSize.x, 1.0), 0.0);
       // 1. Subtle radial optical chromatic aberration (near-zero in center, delicate fringe at outer edges)
       float edgeDist = length(centerVec);
       float caWeight = smoothstep(0.08, 0.72, edgeDist);
       vec2 radialDir = (edgeDist > 0.0001) ? (centerVec / edgeDist) : vec2(0.0);
       vec2 chOff = radialDir * (0.58 * caWeight / max(u_zoom, 1.0)) / max(u_outSize, vec2(1.0));
       vec3 base;
+      base.r = texture(u_tex, clamp(uv + chOff * 0.9, 0.0, 1.0)).r;
       base.r = texture(u_tex, clamp(uv + chOff, 0.0, 1.0)).r;
       base.g = texture(u_tex, uv).g;
+      base.b = texture(u_tex, clamp(uv - chOff * 0.9, 0.0, 1.0)).b;
       base.b = texture(u_tex, clamp(uv - chOff, 0.0, 1.0)).b;
 
       // 2. Optical focus system: tack-sharp at tapped focus point with gentle natural falloff away from it
@@ -291,13 +298,177 @@
       vec3 tightBloom = texture(u_bloomTex, v_uv).rgb;
       vec3 wideBloom = texture(u_wideBloomTex, v_uv).rgb;
 
-      // Dedicated @ianovista Rainy Teal & Amber Cinema branch (filterIdx == 4.0)
+      // Helper: apply optional quick post-filter (MONO / COOL / FADE) on any camera
+      // Camera branches (u_camIdx 1..4) run cleanly with zero contamination from D classic defaults.
+
+      // CAM 1 — NT16 (2002 Night Street / Early VGA Camcorder, media_1798432334674_3cdfc82f.jpg)
+      if (u_camIdx > 0.5 && u_camIdx < 1.5) {
+        // Early-2000s soft VGA sensor detail
+        vec2 vpx = 1.65 / max(u_texSize, vec2(1.0));
+        vec3 nSoft = (
+          texture(u_tex, clamp(uv + vec2( vpx.x, 0.0), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2(-vpx.x, 0.0), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2(0.0,  vpx.y), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2(0.0, -vpx.y), 0.0, 1.0)).rgb
+        ) * 0.25;
+        vec3 nc = mix(col, nSoft, 0.36);
+
+        // Warm dusty brown-sepia-ash asphalt vs blinding cool-lavender white headlights
+        float nl = dot(nc, vec3(0.2126, 0.7152, 0.0722));
+        float hiMask = smoothstep(0.62, 0.96, nl);
+        vec3 nShadow = lumMatch(vec3(1.10, 0.96, 0.92));
+        vec3 nMid = lumMatch(vec3(1.12, 0.98, 0.88));
+        vec3 nHigh = lumMatch(vec3(1.00, 0.98, 1.06));
+        nc *= mix(nShadow, nMid, smoothstep(0.05, 0.50, nl));
+        nc = mix(nc, nc * nHigh, hiMask * 0.6);
+
+        // Blazing headlight / streetlamp white-violet glare + subtle horizontal wire flare
+        vec3 hFlareL = texture(u_bloomTex, vec2(clamp(v_uv.x - 0.06, 0.0, 1.0), v_uv.y)).rgb;
+        vec3 hFlareR = texture(u_bloomTex, vec2(clamp(v_uv.x + 0.06, 0.0, 1.0), v_uv.y)).rgb;
+        vec3 hFlare = (hFlareL + hFlareR) * 0.5;
+        float hPow = smoothstep(0.32, 0.88, dot(hFlare, vec3(0.333)));
+        nc += tightBloom * vec3(1.12, 1.04, 1.18) * mix(0.45, 0.88, nightFactor);
+        nc += wideBloom * vec3(1.18, 0.96, 1.12) * mix(0.26, 0.55, nightFactor);
+        nc += vec3(1.05, 0.98, 1.08) * hPow * mix(0.10, 0.24, nightFactor);
+
+        // Soft blown highlights + dusty lifted low-light floor
+        nc = mix(nc, filmicCurve(nc * 1.18), 0.58);
+        float nSatL = dot(nc, vec3(0.2126, 0.7152, 0.0722));
+        nc = mix(vec3(nSatL), nc, 0.76);
+        vec3 vgaFloor = vec3(0.048, 0.039, 0.036);
+        nc = vgaFloor + nc * (1.0 - vgaFloor);
+
+        // Coarse organic 2002 night-ISO luminance + subtle chroma noise
+        vec2 cUV = floor(v_uv * u_outSize * 0.55);
+        float ng1 = hash(cUV + fract(u_time * 23.17) * 197.3) - 0.5;
+        float ng2 = hash(cUV + vec2(37.1, 11.9) + fract(u_time * 13.71) * 141.9) - 0.5;
+        float ng3 = hash(cUV + vec2(83.4, 59.2) + fract(u_time * 9.43) * 88.1) - 0.5;
+        float nMask = mix(1.0, 0.22, smoothstep(0.12, 0.82, nSatL));
+        nc += mix(vec3(ng1), vec3(ng1, ng2, ng3), 0.34) * mix(0.045, 0.078, nightFactor) * nMask;
+
+        // Subtle vignette
+        float nVig = 1.0 - smoothstep(0.28, 1.0, dist2 * 1.55) * 0.22;
+        nc *= clamp(nVig, 0.74, 1.0);
+
+        outColor = vec4(clamp(nc, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // CAM 2 — S 67 (Golden Rain / Olive-Amber Storm Sunset, media_1798432340431_212538b8.jpg)
+      if (u_camIdx >= 1.5 && u_camIdx < 2.5) {
+        vec3 sc = col;
+
+        // Lush olive-brass / golden-yellow atmospheric sunlight bloom & wet-street haze
+        vec3 brassBloom = vec3(1.18, 1.08, 0.56);
+        sc += tightBloom * brassBloom * mix(0.42, 0.62, 1.0 - nightFactor);
+        sc += wideBloom * vec3(1.12, 1.02, 0.48) * mix(0.38, 0.52, 1.0 - nightFactor);
+
+        // Preserve iconic crimson STOP-sign red before olive-gold grading
+        float sRedDom = clamp((sc.r - max(sc.g, sc.b)) * 2.6, 0.0, 1.0);
+        float sRedMask = smoothstep(0.14, 0.68, sc.r) * sRedDom;
+
+        // Balanced high-contrast storm curve (deep silhouette trees + glowing brass skies)
+        sc = mix(sc, filmicCurve(sc * 1.14), 0.74);
+
+        // Olive-gold highlights & mids, deep warm charcoal-olive shadows
+        float sl = dot(sc, vec3(0.2126, 0.7152, 0.0722));
+        float sShad = 1.0 - smoothstep(0.02, 0.42, sl);
+        float sHigh = smoothstep(0.48, 0.94, sl);
+        float sMid = clamp(1.0 - sShad - sHigh, 0.0, 1.0);
+        vec3 oShadow = lumMatch(vec3(0.98, 0.98, 0.78));
+        vec3 oMid = lumMatch(vec3(1.08, 1.05, 0.68));
+        vec3 oHigh = lumMatch(vec3(1.14, 1.08, 0.76));
+        vec3 oGrade = oShadow * sShad + oMid * sMid + oHigh * sHigh;
+        sc *= mix(vec3(1.0), oGrade, 0.84 * (1.0 - sRedMask * 0.78));
+
+        // Signature vivid crimson red pop (STOP sign against olive-gold storm sky!)
+        sc.r = clamp(sc.r + sRedMask * 0.22, 0.0, 1.0);
+        sc.g = max(0.0, sc.g - sRedMask * 0.06);
+        sc.b = max(0.0, sc.b - sRedMask * 0.05);
+
+        // Moderate organic saturation + deep velvety olive-black toe
+        float sSatL = dot(sc, vec3(0.2126, 0.7152, 0.0722));
+        sc = mix(vec3(sSatL), sc, mix(0.88, 1.24, sRedMask));
+        vec3 oliveFloor = vec3(0.011, 0.012, 0.006);
+        sc = oliveFloor + sc * (1.0 - oliveFloor);
+        sc = clamp(sc, 0.0, 1.0);
+        sc = mix(sc, smoothstep(0.0, 1.0, sc), 0.16);
+
+        // Fine film grain & subtle moody corner vignette
+        vec2 sgUV = floor(v_uv * u_outSize);
+        float sn = hash(sgUV + fract(u_time * 15.7) * 141.3) - 0.5;
+        sc += vec3(sn * mix(0.012, 0.022, nightFactor) * mix(0.85, 0.18, smoothstep(0.1, 0.8, sSatL)));
+        float sVig = 1.0 - smoothstep(0.22, 0.94, dist2 * 1.85) * 0.30;
+        sc *= clamp(sVig, 0.66, 1.0);
+
+        outColor = vec4(clamp(sc, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // CAM 3 — CCD R (2004 Backlit Dream / Rose-Flare 6MP CCD, media_1798432347509_81516857.jpg)
+      if (u_camIdx >= 2.5 && u_camIdx < 3.5) {
+        // Dreamy 2004 compact CCD optical softness
+        vec2 cpx = 1.35 / max(u_texSize, vec2(1.0));
+        vec3 cSoft = (
+          texture(u_tex, clamp(uv + vec2( cpx.x,  cpx.y), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2(-cpx.x,  cpx.y), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2( cpx.x, -cpx.y), 0.0, 1.0)).rgb +
+          texture(u_tex, clamp(uv + vec2(-cpx.x, -cpx.y), 0.0, 1.0)).rgb
+        ) * 0.25;
+        vec3 cc = mix(col, cSoft, 0.28);
+
+        // Blazing pink-magenta-violet backlit sky bloom & dreamy cyan-blue atmospheric veil
+        vec3 pinkBloom = vec3(1.26, 0.78, 1.18);
+        vec3 skyBloom = vec3(0.88, 1.02, 1.28);
+        cc += tightBloom * mix(skyBloom, pinkBloom, 0.58) * 0.56;
+        cc += wideBloom * pinkBloom * 0.44;
+
+        // Soft milky low-contrast tone curve
+        cc = mix(cc, filmicCurve(cc * 1.12), 0.62);
+
+        // Cool blue-lavender lifted shadows + pastel warm-rose sunlit highlights
+        float cl = dot(cc, vec3(0.2126, 0.7152, 0.0722));
+        float cShad = 1.0 - smoothstep(0.04, 0.48, cl);
+        float cHigh = smoothstep(0.54, 0.96, cl);
+        float cMid = clamp(1.0 - cShad - cHigh, 0.0, 1.0);
+        vec3 rShadow = lumMatch(vec3(0.82, 0.90, 1.26));
+        vec3 rMid = lumMatch(vec3(0.96, 1.02, 1.06));
+        vec3 rHigh = lumMatch(vec3(1.12, 0.98, 1.12));
+        cc *= mix(vec3(1.0), rShadow * cShad + rMid * cMid + rHigh * cHigh, 0.62);
+
+        // Subtle warm rose-coral optical flare veil drifting from upper-right sunlit corner
+        float flareDist = length(v_uv - vec2(0.84, 0.80));
+        float flareEnergy = clamp(dot(wideBloom, vec3(0.333)) * 1.9 + 0.14, 0.0, 1.0);
+        float rightVeil = (1.0 - smoothstep(0.06, 0.66, flareDist)) * flareEnergy;
+        float topGlow = (1.0 - smoothstep(0.0, 0.55, length(v_uv - vec2(0.72, 0.90)))) * flareEnergy;
+        // Whisper-subtle horizontal CCD micro-scanlines inside the sunlit flare veil
+        float scanLine = 0.88 + 0.12 * sin(v_uv.y * u_outSize.y * 1.45);
+        cc += vec3(0.56, 0.14, 0.22) * rightVeil * 0.42 * scanLine;
+        cc += vec3(0.46, 0.26, 0.62) * topGlow * 0.34;
+
+        // Milky lavender-slate lifted black toe
+        vec3 lavFloor = vec3(0.046, 0.050, 0.094);
+        cc = lavFloor + cc * (1.0 - lavFloor);
+
+        // Gentle CCD grain
+        vec2 rgUV = floor(v_uv * u_outSize);
+        float rn = hash(rgUV + fract(u_time * 18.23) * 163.7) - 0.5;
+        cc += vec3(rn * 0.018 * mix(0.8, 0.2, smoothstep(0.1, 0.8, cl)));
+
+        outColor = vec4(clamp(cc, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // CAM 4 — CT2F / Dedicated @ianovista Rainy Teal & Amber Cinema branch (camIdx == 4.0 OR filterIdx == 4.0)
       // Bypasses warm tungsten CCD balance, espresso tint, and vertical smear completely.
-      if (u_filterIdx >= 3.5) {
+      if (u_camIdx >= 3.5 || u_filterIdx >= 3.5) {
         // Use focus-aware frame with crisp wet pavement/reflection detail
         vec3 vc = col;
 
         // Subtle warm honey-amber halation around practical lights & streetlamps
+        vec3 lampTint = vec3(1.16, 0.96, 0.64);
+        vc += tightBloom * lampTint * mix(0.18, 0.36, nightFactor);
+        vc += wideBloom * lampTint * mix(0.12, 0.24, nightFactor);
         vec3 lampTint = vec3(1.14, 0.96, 0.68);
         vc += tightBloom * lampTint * mix(0.14, 0.30, nightFactor);
         vc += wideBloom * lampTint * mix(0.10, 0.20, nightFactor);
@@ -308,44 +479,64 @@
         // Protect warm signage/stops/brick/leaves/lamps while pushing ambient surfaces petrol-teal
         float amberProtect = clamp(warmHue * 0.85 + redHue * 0.45, 0.0, 1.0);
 
+        // Silky matte filmic S-curve (soft overcast highlights, rich midtone density)
+        vc = mix(vc, filmicCurve(vc * 1.10), 0.78);
+        // Gentle highlight compression so skies stay muted sage-cream instead of stark white
+        vc = vc / (1.0 + vc * 0.14) * 1.08;
         // Balanced filmic S-curve: clean lifted whites, rich shadow detail (no dull 0.79 highlight cap)
         vc = mix(vc, filmicCurve(vc * 1.12), 0.72);
         // Gentle shadow toe lift + crisp highlight ceiling
         vc = pow(max(vc, vec3(0.0)), vec3(0.97));
 
+        // 3-way Teal & Amber cinema split tone
         // 3-way luminance-neutral Teal & Amber split tone (keeps blacks & whites evenly weighted)
         float vl = dot(vc, vec3(0.2126, 0.7152, 0.0722));
+        float sw = 1.0 - smoothstep(0.02, 0.48, vl);
+        float hw = smoothstep(0.56, 0.96, vl);
         float sw = 1.0 - smoothstep(0.02, 0.44, vl);
         float hw = smoothstep(0.58, 0.94, vl);
         float mw = clamp(1.0 - sw - hw, 0.0, 1.0);
 
+        // Deep petrol-teal shadows, sage-slate teal mids, muted warm olive-cream highlights
+        vec3 vShadow = vec3(0.54, 0.96, 1.12);
+        vec3 vMid = vec3(0.78, 1.02, 1.01);
+        vec3 vHigh = vec3(1.07, 1.03, 0.84);
         vec3 vShadow = lumMatch(vec3(0.68, 0.98, 1.08));
         vec3 vMid = lumMatch(vec3(0.86, 1.02, 1.01));
         vec3 vHigh = lumMatch(vec3(1.05, 1.02, 0.90));
         vec3 vGrade = vShadow * sw + vMid * mw + vHigh * hw;
 
         // Strong petrol-teal mood on cool/neutral areas; preserve rich golden-amber on warm subjects
+        float gradeStrength = mix(0.74, 0.86, nightFactor) * (1.0 - amberProtect * 0.68);
         float gradeStrength = mix(0.62, 0.74, nightFactor) * (1.0 - amberProtect * 0.65);
         vc *= mix(vec3(1.0), vGrade, gradeStrength);
 
         // Rich golden-amber / terracotta warmth on leaves, brick, stop signs & streetlamps
+        vec3 amberPush = mix(vec3(1.0), vec3(1.16, 0.98, 0.72), amberProtect * mix(0.45, 0.78, smoothstep(0.10, 0.65, vl)));
         vec3 amberPush = mix(vec3(1.0), lumMatch(vec3(1.16, 0.99, 0.76)), amberProtect * mix(0.42, 0.72, smoothstep(0.10, 0.65, vl)));
         vc *= amberPush;
 
         // Deep emerald-cyan shift for wet reflections & ambient foliage (tames neon yellow-green)
         float greenDom = clamp((vc.g - max(vc.r, vc.b)) * 2.2, 0.0, 1.0);
+        vc.b = mix(vc.b, vc.b + greenDom * 0.06, 0.75);
+        vc.r = max(0.0, vc.r - greenDom * 0.035);
         vc.b = mix(vc.b, vc.b + greenDom * 0.05, 0.70);
         vc.r = max(0.0, vc.r - greenDom * 0.025);
 
         // Balanced cinema saturation (rich teal + amber separation without looking artificial)
         float vSatLum = dot(vc, vec3(0.2126, 0.7152, 0.0722));
+        float targetSat = mix(1.08, 1.18, amberProtect);
         float targetSat = mix(1.06, 1.16, amberProtect);
         vc = mix(vec3(vSatLum), vc, targetSat);
 
+        // Signature slightly lifted deep petrol-teal black toe (zero muddy brown/grey)
+        vec3 petrolFloor = vec3(0.011, 0.034, 0.043) * clamp(evMult, 0.45, 1.2);
         // Subtle, clean petrol-black toe (deep velvety darks, decoupled from EV)
         vec3 petrolFloor = vec3(0.008, 0.017, 0.022);
         vc = petrolFloor + vc * (1.0 - petrolFloor);
 
+        // Subtle shadow teal fill for moody wet-street depth
+        vc += vec3(-0.008, 0.010, 0.016) * sw * (1.0 - amberProtect);
         // Gentle balanced shadow-to-highlight polish (smooth clean contrast curve)
         vc = clamp(vc, 0.0, 1.0);
         vc = mix(vc, smoothstep(0.0, 1.0, vc), 0.14);
@@ -377,12 +568,19 @@
       }
       col *= wbTarget;
 
+      // 5. Lush creamy golden-amber bloom & halation around bright lamps & tree lights
+      vec3 warmBloomTint = vec3(1.18, 0.98, 0.68);
+      vec3 creamCoreTint = vec3(1.10, 1.02, 0.86);
+      col += tightBloom * creamCoreTint * mix(0.45, 0.72, nightFactor);
+      col += wideBloom * warmBloomTint * mix(0.32, 0.64, nightFactor);
       // 5. Balanced creamy golden-amber bloom & halation around bright lamps & tree lights
       vec3 warmBloomTint = vec3(1.14, 0.98, 0.74);
       vec3 creamCoreTint = vec3(1.06, 1.01, 0.90);
       col += tightBloom * creamCoreTint * mix(0.28, 0.50, nightFactor);
       col += wideBloom * warmBloomTint * mix(0.18, 0.40, nightFactor);
 
+      // 6. Signature filmic roll-off -> deep dark contrast + creamy warm-white peaks
+      col = mix(col, filmicCurve(col * 1.16), 0.74);
       // 6. Balanced filmic roll-off -> deep clean darks + crisp creamy highlights
       col = mix(col, filmicCurve(col * 1.08), 0.70);
 
@@ -409,11 +607,18 @@
       float smearVis = darkOnly * 0.30;
       col += beamColor * streakAmt * smearVis * (1.0 - smoothstep(0.75, 1.05, dot(col, vec3(0.333))) * 0.65);
 
+      // 8. Rich espresso-umber-charcoal shadows + golden-amber mids + cream highlights
       // 8. Luminance-neutral espresso shadows + golden-amber mids + crisp cream highlights
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float wShadow = 1.0 - smoothstep(0.02, 0.42, luma);
+      float wHigh = smoothstep(0.55, 0.96, luma);
       float wShadow = 1.0 - smoothstep(0.02, 0.40, luma);
       float wHigh = smoothstep(0.58, 0.95, luma);
       float wMid = clamp(1.0 - wShadow - wHigh, 0.0, 1.0);
+      vec3 shadowTint = vec3(1.04, 0.90, 0.74);  // warm espresso-brown darks
+      vec3 midTint = vec3(1.08, 0.98, 0.80);     // rich golden-amber midtones
+      vec3 highTint = vec3(1.06, 1.02, 0.90);    // creamy warm highlights
+      col *= mix(vec3(1.0), shadowTint * wShadow + midTint * wMid + highTint * wHigh, mix(0.32, 0.62, nightFactor));
       vec3 shadowTint = lumMatch(vec3(1.06, 0.94, 0.80));  // warm espresso darks without dimming
       vec3 midTint = lumMatch(vec3(1.07, 0.99, 0.84));     // rich golden-amber midtones
       vec3 highTint = lumMatch(vec3(1.04, 1.01, 0.93));    // clean creamy highlights
@@ -434,6 +639,8 @@
       float redBloom = clamp((tightBloom.r - max(tightBloom.g, tightBloom.b)) * 2.8, 0.0, 1.0);
       col += vec3(0.32, 0.03, 0.03) * redBloom * smoothstep(0.15, 0.85, tightBloom.r);
 
+      // 10. Deep warm dark floor (espresso-charcoal, NOT blue-grey wash)
+      vec3 blackFloor = vec3(0.024, 0.017, 0.012) * clamp(evMult, 0.35, 1.25);
       // 10. Velvety deep warm black floor (clean darks, decoupled from EV so blacks stay anchored)
       vec3 blackFloor = vec3(0.014, 0.011, 0.009);
       col = blackFloor + col * (1.0 - blackFloor);
@@ -589,7 +796,7 @@
       this.uSig = this._cacheUniforms(this.sigProg, [
         "u_tex", "u_bloomTex", "u_wideBloomTex", "u_smearTex", "u_sceneTex",
         "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY",
-        "u_exposureEV", "u_nightBoost", "u_styleIdx", "u_filterIdx",
+        "u_exposureEV", "u_nightBoost", "u_styleIdx", "u_filterIdx", "u_camIdx",
         "u_stabOffset", "u_focusPoint", "u_focusStrength"
       ]);
 
@@ -665,6 +872,7 @@
         nightBoost = 0.0,
         styleIdx = 0.0,
         filterIdx = 0.0,
+        camIdx = 0.0,
         stabX = 0.0,
         stabY = 0.0,
         focusX = 0.5,
@@ -777,6 +985,7 @@
       gl.uniform1f(this.uSig.u_nightBoost, nightBoost);
       gl.uniform1f(this.uSig.u_styleIdx, styleIdx);
       gl.uniform1f(this.uSig.u_filterIdx, filterIdx);
+      gl.uniform1f(this.uSig.u_camIdx, camIdx);
       gl.uniform2f(this.uSig.u_stabOffset, stabX, stabY);
       gl.uniform2f(this.uSig.u_focusPoint, focusX, focusY);
       gl.uniform1f(this.uSig.u_focusStrength, focusStrength);
