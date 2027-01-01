@@ -1,6 +1,6 @@
-/* AM Cam — Camera Registry (3 Flagship 4K Cameras)
+/* AM Cam — Camera Registry (5 Distinct Cameras: W170, GRD R, FXN R, OFM R, iPhone 5c)
  * Each camera profile drives WebGL2 DSP uniforms, default aspect ratio,
- * focal length readout, film sub-profiles, WB defaults, and 4K icon asset.
+ * focal/zoom behavior, film sub-profiles, WB defaults, and icon asset.
  */
 (() => {
   "use strict";
@@ -15,7 +15,7 @@
     "16:9": { label: "16:9", aspect: 16 / 9 }
   };
 
-  // 4 distinct camera profiles — every profile has its own dedicated icon asset
+  // 5 distinct camera profiles — every profile has its own dedicated icon asset
   const CAMERAS = [
     {
       id: "w170",
@@ -29,6 +29,7 @@
       defaultEV: 0,
       defaultWB: { temp: 5500, tint: 0 },
       supportsFXN: false,
+      supportsSmear: true,
       description: "2008 Sony Cyber-shot DSC-W170 1/2.5\" CCD — restrained point-gated magenta-white smear, cyan-white halo, ghost flares, cool-teal shadows & dynamic night noise."
     },
     {
@@ -43,6 +44,7 @@
       defaultEV: -2,
       defaultWB: { temp: 5500, tint: -8 },
       supportsFXN: false,
+      supportsSmear: false,
       description: "Moody street & night compact with deep darks, butter-gold bulb glow, rich ruby reds, crisp GR bite, and 5500K -8 warmth."
     },
     {
@@ -57,6 +59,7 @@
       defaultEV: -2,
       defaultWB: { temp: 5600, tint: -4 },
       supportsFXN: true,
+      supportsSmear: false,
       description: "Earthy olive-khaki café rangefinder with muted forest greens, creamy bone whites, toasted woods, and FXN / FXN 2 sub-profiles."
     },
     {
@@ -71,7 +74,23 @@
       defaultEV: -2,
       defaultWB: { temp: 5600, tint: -2 },
       supportsFXN: true,
+      supportsSmear: false,
       description: "Classic SLR film look with medium-high S-curve, subtle highlight halation, warm-neutral mids, and FXN / FXN 2 sub-profiles."
+    },
+    {
+      id: "iphone-5c",
+      camIdx: 4,
+      name: "iPhone 5c",
+      shortName: "iPhone 5c",
+      icon: "icons/cams/iphone-5c.png",
+      mode: "photo",
+      defaultRatio: "3:4",
+      defaultFocal: 26,
+      defaultEV: 0,
+      defaultWB: { temp: 5800, tint: 0 },
+      supportsFXN: false,
+      supportsSmear: false,
+      description: "2013 iPhone 5c 8MP iSight — milky lifted slate shadows, gentle compressed-highlight S-curve, warm cream roll-off, soft wide halation, zero CCD smear & subtle low-chroma grain."
     }
   ];
 
@@ -93,8 +112,13 @@
     { id: 4, name: "Prism CA",    css: "radial-gradient(circle at 36% 36%, #596066 0%, #14171a 60%, #050506 100%)" }
   ];
 
-  // Rangefinder bright-line focal lengths (24mm = full wide frame; higher = tighter bright-line frame)
+  // Focal steps (24mm = 1.0x, 28mm, 35mm, 50mm) and quick viewfinder zoom steps (.5 / 1x / 2x)
   const FOCAL_STEPS = [24, 28, 35, 50];
+  const ZOOM_STEPS = [
+    { label: ".5", value: 0.5 },
+    { label: "1x", value: 1.0 },
+    { label: "2",  value: 2.0 }
+  ];
 
   function getCameraById(id) {
     return CAMERAS.find((c) => c.id === id) || CAMERAS[0];
@@ -106,6 +130,7 @@
     WB_ORBS,
     LENS_ORBS,
     FOCAL_STEPS,
+    ZOOM_STEPS,
     getCameraById
   };
 })();
