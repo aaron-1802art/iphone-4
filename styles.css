@@ -367,23 +367,30 @@ body {
 .mode-row {
   display: inline-flex;
   align-items: center;
-  gap: 22px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
 }
 
 .mode-btn {
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.78);
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 4px 6px;
+  letter-spacing: 0.04em;
+  padding: 5px 14px;
+  border-radius: 999px;
   cursor: pointer;
-  transition: color 0.18s ease, transform 0.16s var(--spring);
+  transition: background 0.2s ease, color 0.18s ease, transform 0.16s var(--spring);
 }
 .mode-btn:active { transform: scale(0.92); }
-.mode-btn.active { color: var(--era-yellow); }
+.mode-btn.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--era-yellow);
+}
 
 .shutter-row {
   display: flex;

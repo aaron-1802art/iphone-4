@@ -182,8 +182,8 @@
       base.g = texture(u_tex, uv).g;
       base.b = texture(u_tex, clamp(uv - caOff, 0.0, 1.0)).b;
 
-      // Natural 2013 5-element lens softness (crisp center, gently softer corners)
-      vec2 px = 0.85 / max(u_texSize, vec2(1.0));
+      // Creamy 2013 iPhone 5c 5-element lens softness (silky organic softness, NOT digital sharpening!)
+      vec2 px = 1.15 / max(u_texSize, vec2(1.0));
       vec3 soft = (
         texture(u_tex, clamp(uv + vec2( px.x,  px.y), 0.0, 1.0)).rgb +
         texture(u_tex, clamp(uv + vec2(-px.x,  px.y), 0.0, 1.0)).rgb +
@@ -191,59 +191,70 @@
         texture(u_tex, clamp(uv + vec2(-px.x, -px.y), 0.0, 1.0)).rgb
       ) * 0.25;
 
+      vec2 wpx = 2.4 / max(u_texSize, vec2(1.0));
+      vec3 wideSoft = (
+        texture(u_tex, clamp(uv + vec2( wpx.x, 0.0), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(-wpx.x, 0.0), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(0.0,  wpx.y), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(0.0, -wpx.y), 0.0, 1.0)).rgb
+      ) * 0.25;
+
       // Tap-to-focus selective subtle optical falloff
       vec2 fDelta = v_uv - u_focusPoint;
       fDelta.x *= (u_outSize.x / max(u_outSize.y, 1.0));
       float inFocus = 1.0 - smoothstep(0.18, 0.65, length(fDelta));
-      float outSoft = (1.0 - inFocus) * u_focusStrength * 0.22;
+      float outSoft = (1.0 - inFocus) * u_focusStrength * 0.28;
 
-      float cornerSoft = smoothstep(0.32, 0.74, edgeDist) * 0.20;
-      vec3 col = mix(base, soft, max(cornerSoft, outSoft) + mix(0.06, 0.14, lowLight));
+      float cornerSoft = smoothstep(0.28, 0.72, edgeDist) * 0.26;
+      // Soft creamy overall texture matched directly to reference screenshot
+      vec3 col = mix(base, soft, 0.34 + cornerSoft * 0.5);
+      col = mix(col, wideSoft, 0.14 + outSoft + cornerSoft * 0.35);
 
-      // Subtle classic 2013 sharpening bite in center (not overly modern HDR sharp)
-      float zoomSharp = smoothstep(1.15, 2.2, u_zoom) * 0.18;
-      col += (base - soft) * (0.14 + zoomSharp) * (1.0 - cornerSoft);
+      // Tiny recovery only when digitally zoomed (zero crunchy sharpening at 1x)
+      float zoomSharp = smoothstep(1.25, 2.2, u_zoom) * 0.10;
+      col += (base - soft) * zoomSharp;
 
       // User EV exposure control (-2..+2 EV)
       col *= exp2(u_exposureEV);
 
-      // Soft natural 2013 glass bloom around TV screens, ceiling lights & white glossy tiles
+      // Soft dreamy creamy bloom glowing gently off TV screens, windows & glossy marble
       vec3 bloom = texture(u_bloomTex, v_uv).rgb;
-      col += bloom * vec3(1.04, 1.02, 0.98) * mix(0.16, 0.30, lowLight);
+      col += bloom * vec3(1.04, 1.02, 0.96) * mix(0.26, 0.44, lowLight);
 
-      // Balanced 2013 iPhone 5c Auto White Balance: slight creamy warmth indoors, clean neutral daylight
-      vec3 wb = mix(vec3(1.01, 1.00, 0.99), vec3(1.04, 1.01, 0.94), lowLight);
+      // Warm-ivory creamy indoor Auto White Balance (neutral-warm walls & marble, zero yellow/green mud)
+      vec3 wb = mix(vec3(1.02, 1.00, 0.97), vec3(1.04, 1.01, 0.95), lowLight);
       col *= lumMatch(wb);
 
-      // Clean punchy early-2010s iSight tonal curve (NOT muddy, NOT modern flat HDR)
-      col = mix(col, iSightCurve(col * 1.12), 0.56);
+      // Smooth silky low-contrast roll-off (gentle highlights, open readable midtones)
+      col = mix(col, iSightCurve(col * 1.04), 0.48);
 
-      // Readable charcoal shadow lift + crisp bright whites
+      // Subtle warm shadow/highlight split (deep rich walnut wood + creamy ivory whites)
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      vec3 sTint = lumMatch(vec3(1.00, 1.00, 0.98));
+      vec3 sTint = lumMatch(vec3(1.03, 0.99, 0.95));
       vec3 hTint = lumMatch(vec3(1.02, 1.01, 0.97));
-      col *= mix(sTint, hTint, smoothstep(0.22, 0.85, luma));
+      col *= mix(sTint, hTint, smoothstep(0.18, 0.86, luma));
 
-      // Honest lively 2013 iPhone color response (pops red ornaments, greens, wood, screen colors)
+      // Joyful, lively 2013 iPhone 5c saturation (pops cherry-red lid & warm orange/yellow fruit)
       float satL = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(satL), col, 1.12);
+      col = mix(vec3(satL), col, 1.18);
+      // Gentle selective warmth pop on genuine reds/oranges/yellows (keeps grey sofa & white walls clean)
+      float warmObj = clamp((col.r - col.b) * 2.0, 0.0, 1.0) * smoothstep(0.18, 0.82, col.r);
+      col.r = clamp(col.r + warmObj * 0.055, 0.0, 1.0);
+      col.g = clamp(col.g + warmObj * max(0.0, col.g - col.b) * 0.04, 0.0, 1.0);
 
-      // Gentle 1/3.2" BSI sensor toe (never crushed pitch black)
-      vec3 floorCol = mix(vec3(0.012, 0.012, 0.013), vec3(0.024, 0.023, 0.024), lowLight);
+      // Velvety deep walnut-charcoal toe (clean deep dark doors, zero washed grey fog!)
+      vec3 floorCol = mix(vec3(0.008, 0.006, 0.005), vec3(0.011, 0.009, 0.008), lowLight);
       col = floorCol + col * (1.0 - floorCol);
 
-      // Authentic organic high-ISO luminance + faint chroma noise in dim indoor shadows
-      vec2 gUV = floor(v_uv * u_outSize * 0.86);
-      float n1 = hash(gUV + fract(u_time * 19.37) * 173.1) - 0.5;
-      float n2 = hash(gUV + vec2(37.1, 13.7) + fract(u_time * 11.13) * 97.3) - 0.5;
-      float n3 = hash(gUV + vec2(71.9, 43.2) + fract(u_time * 7.91) * 61.9) - 0.5;
-      float noiseMask = mix(1.0, 0.16, smoothstep(0.08, 0.76, satL));
-      float noiseGain = mix(0.010, 0.036, lowLight);
-      col += mix(vec3(n1), vec3(n1, n2, n3), 0.22) * noiseGain * noiseMask;
+      // Whisper-fine smooth organic sensor grain (clean walls & doors, never gritty/noisy)
+      vec2 gUV = floor(v_uv * u_outSize * 0.92);
+      float n1 = hash(gUV + fract(u_time * 17.37) * 157.1) - 0.5;
+      float noiseMask = mix(0.85, 0.14, smoothstep(0.08, 0.78, satL));
+      col += vec3(n1 * mix(0.005, 0.013, lowLight) * noiseMask);
 
-      // Subtle optical corner vignette
-      float vig = 1.0 - smoothstep(0.30, 0.98, dist2 * 1.55) * 0.16;
-      col *= clamp(vig, 0.78, 1.0);
+      // Barely-there natural corner vignette
+      float vig = 1.0 - smoothstep(0.32, 0.99, dist2 * 1.45) * 0.10;
+      col *= clamp(vig, 0.86, 1.0);
 
       outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
