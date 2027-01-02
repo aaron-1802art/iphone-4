@@ -29,6 +29,8 @@ final class CameraController: NSObject {
     private var videoDeviceInput: AVCaptureDeviceInput?
     private let photoOutput = AVCapturePhotoOutput()
     private let videoDataOutput = AVCaptureVideoDataOutput()
+    private let metadataOutput = AVCaptureMetadataOutput()
+    private let metadataQueue = DispatchQueue(label: "com.iphone6s.camera.metadata", qos: .utility)
 
     private(set) var currentPosition: AVCaptureDevice.Position = .back
     private(set) var isConfigured = false
@@ -42,9 +44,27 @@ final class CameraController: NSObject {
     var hdrMode: HDRMode = .off
     var resolutionMode: PhotoResolutionMode = .standard12MP
     var keepOriginalForComparison: Bool = true
+    /// Optional iPhone 6s FaceTime HD 5MP Lanczos output mode (full-res original always saved separately).
+    var frontEmulate5MP: Bool = false
+    /// Adjustable Retina Flash screen illumination warmth (0.0 = neutral white, 1.0 = warm True Tone).
+    var retinaFlashWarmth: CGFloat = 0.25
 
     var sensorRole: CameraSensorRole {
         (currentPosition == .front) ? .front : .rear
+    }
+
+    var shouldUseRetinaFlash: Bool {
+        guard currentPosition == .front else { return false }
+        switch flashMode {
+        case .on: return true
+        case .auto: return cachedMetrics.isLowLight >= 0.35
+        case .off: return false
+        }
+    }
+
+    var retinaFlashColor: UIColor {
+        let w = max(0.0, min(1.0, retinaFlashWarmth))
+        return UIColor(red: 1.0, green: 1.0 - w * 0.055, blue: 1.0 - w * 0.14, alpha: 1.0)
     }
 
     private(set) var supportsMaxResolution = false
@@ -55,6 +75,9 @@ final class CameraController: NSObject {
     private var cachedMetrics: SceneMetrics = .neutral
     private var pendingCaptureHDR: HDRMode = .off
     private var pendingCaptureRole: CameraSensorRole = .rear
+    private var pendingEmulate5MP: Bool = false
+    private var lastFaceExposureUpdate: TimeInterval = 0
+    private var hasManualFocusPoint = false
     private var observersRegistered = false
 
     var isMirrored: Bool {
@@ -131,6 +154,7 @@ final class CameraController: NSObject {
                     self.configureDeviceDefaults(newDevice)
                     self.updateSupportedDimensions(for: newDevice)
                     self.hasManualExposureBias = false
+                    self.hasManualFocusPoint = false
                     self.isAEAFlocked = false
                     self.currentExposureBias = 0.0
                 } else if let currentInput = self.videoDeviceInput, self.session.canAddInput(currentInput) {
@@ -196,6 +220,7 @@ final class CameraController: NSObject {
 
             self.pendingCaptureHDR = self.hdrMode
             self.pendingCaptureRole = self.sensorRole
+            self.pendingEmulate5MP = (self.sensorRole == .front && self.frontEmulate5MP)
             self.photoOutput.capturePhoto(with: settings, delegate: self)
         }
     }
@@ -228,6 +253,7 @@ final class CameraController: NSObject {
                 }
                 device.isSubjectAreaChangeMonitoringEnabled = !lock
                 self.isAEAFlocked = lock
+                self.hasManualFocusPoint = true
                 device.unlockForConfiguration()
             } catch {
                 // Ignore transient hardware lock failure
@@ -264,6 +290,7 @@ final class CameraController: NSObject {
     func resetExposureAndFocus() {
         currentExposureBias = 0.0
         hasManualExposureBias = false
+        hasManualFocusPoint = false
         isAEAFlocked = false
 
         sessionQueue.async { [weak self] in
@@ -368,6 +395,15 @@ final class CameraController: NSObject {
         if session.canAddOutput(videoDataOutput) {
             session.addOutput(videoDataOutput)
             configureVideoDataConnection()
+        }
+
+        // Face detection metadata output (powers subtle front-camera face-aware exposure assistance)
+        if session.canAddOutput(metadataOutput) {
+            session.addOutput(metadataOutput)
+            metadataOutput.setMetadataObjectsDelegate(self, queue: metadataQueue)
+            if metadataOutput.availableMetadataObjectTypes.contains(.face) {
+                metadataOutput.metadataObjectTypes = [.face]
+            }
         }
 
         session.commitConfiguration()
@@ -535,7 +571,8 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
             metrics: cachedMetrics,
             sensorRole: sensorRole,
             hdrMode: hdrMode,
-            isStillCapture: false
+            isStillCapture: false,
+            emulate5MP: false
         )
         delegate?.cameraController(self, didUpdatePreviewImage: processed)
     }
@@ -574,7 +611,8 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
                 metrics: metrics,
                 sensorRole: pendingCaptureRole,
                 hdrMode: pendingCaptureHDR,
-                isStillCapture: true
+                isStillCapture: true,
+                emulate5MP: pendingEmulate5MP
             )
             if let encodedData = processor.encodeJPEG(from: processed, metadata: photo.metadata, quality: 0.96) {
                 finalData = encodedData
@@ -586,6 +624,56 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.delegate?.cameraController(self, didCapturePhotoData: finalData, previewImage: thumb, usedRawFallback: usedRawFallback)
+        }
+    }
+}
+
+// MARK: - Front-Camera Face-Aware Exposure Assistance
+extension CameraController: AVCaptureMetadataOutputObjectsDelegate {
+    func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        // Active on front camera only when user hasn't manually locked/placed focus point
+        guard currentPosition == .front, !isAEAFlocked, !hasManualFocusPoint else { return }
+        let now = CACurrentMediaTime()
+        guard now - lastFaceExposureUpdate > 0.45 else { return }
+
+        guard let face = metadataObjects.compactMap({ $0 as? AVMetadataFaceObject }).max(by: {
+            ($0.bounds.width * $0.bounds.height) < ($1.bounds.width * $1.bounds.height)
+        }) else {
+            return
+        }
+
+        lastFaceExposureUpdate = now
+        let faceCenter = CGPoint(x: face.bounds.midX, y: face.bounds.midY)
+
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.videoDeviceInput?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = faceCenter
+                    if device.isExposureModeSupported(.continuousAutoExposure) {
+                        device.exposureMode = .continuousAutoExposure
+                    }
+                }
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = faceCenter
+                    if device.isFocusModeSupported(.continuousAutoFocus) {
+                        device.focusMode = .continuousAutoFocus
+                    }
+                }
+                // Preserve user's manual EV bias if adjusted
+                if self.hasManualExposureBias {
+                    let clamped = max(device.minExposureTargetBias, min(device.maxExposureTargetBias, self.currentExposureBias))
+                    device.setExposureTargetBias(clamped, completionHandler: nil)
+                }
+                device.unlockForConfiguration()
+            } catch {
+                // Ignore transient hardware lock failure
+            }
         }
     }
 }

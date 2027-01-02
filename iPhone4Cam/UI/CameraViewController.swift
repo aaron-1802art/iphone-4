@@ -68,6 +68,8 @@ final class CameraViewController: UIViewController {
     private var latestAsset: PHAsset?
     private var latestImage: UIImage?
     private var activeCameraPoint: CGPoint?
+    private let retinaFlashView = UIView()
+    private var previousScreenBrightness: CGFloat?
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -123,8 +125,20 @@ final class CameraViewController: UIViewController {
         bottomBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bottomBar)
 
+        // Real Retina Flash screen illumination overlay (used ONLY during front-camera capture;
+        // never drawn onto the captured photograph itself!)
+        retinaFlashView.isHidden = true
+        retinaFlashView.isUserInteractionEnabled = false
+        retinaFlashView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(retinaFlashView)
+
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
+            retinaFlashView.topAnchor.constraint(equalTo: view.topAnchor),
+            retinaFlashView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            retinaFlashView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            retinaFlashView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
             topBar.topAnchor.constraint(equalTo: safe.topAnchor),
             topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -557,8 +571,42 @@ final class CameraViewController: UIViewController {
         openSubMenu = nil
         updateTopBarState()
         impactMedium.impactOccurred()
+
+        if cameraController.shouldUseRetinaFlash {
+            triggerRetinaFlashAndCapture()
+            return
+        }
+
         triggerShutterBlink()
         cameraController.capturePhoto(videoOrientation: currentVideoOrientation())
+    }
+
+    private func triggerRetinaFlashAndCapture() {
+        previousScreenBrightness = UIScreen.main.brightness
+        retinaFlashView.backgroundColor = cameraController.retinaFlashColor
+        retinaFlashView.alpha = 1.0
+        retinaFlashView.isHidden = false
+        UIScreen.main.brightness = 1.0
+
+        // Allow display panel to reach full illumination before shutter capture
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+            guard let self else { return }
+            self.cameraController.capturePhoto(videoOrientation: self.currentVideoOrientation())
+        }
+    }
+
+    private func dismissRetinaFlashIfActive() {
+        guard !retinaFlashView.isHidden else { return }
+        if let prev = previousScreenBrightness {
+            UIScreen.main.brightness = prev
+            previousScreenBrightness = nil
+        }
+        UIView.animate(withDuration: 0.12, animations: {
+            self.retinaFlashView.alpha = 0.0
+        }, completion: { _ in
+            self.retinaFlashView.isHidden = true
+            self.retinaFlashView.alpha = 1.0
+        })
     }
 
     @objc private func handleSwitchCameraTap() {
@@ -759,7 +807,8 @@ final class CameraViewController: UIViewController {
         topSubRow.isHidden = !showingSub
 
         flashIcon.mode = cameraController.flashMode
-        flashButton.alpha = cameraController.hasFlash ? 1.0 : 0.35
+        // Enable Flash button on rear LED flash AND on front Retina Flash!
+        flashButton.alpha = 1.0
 
         let hdrAuto = (cameraController.hdrMode == .auto)
         hdrButton.setTitle(hdrAuto ? "HDR" : "HDR Off", for: .normal)
@@ -861,6 +910,7 @@ final class CameraViewController: UIViewController {
     }
 
     @objc private func handleEnterBackground() {
+        dismissRetinaFlashIfActive()
         previewView.isPaused = true
         cameraController.stopSession()
     }
@@ -895,6 +945,7 @@ extension CameraViewController: CameraControllerDelegate {
     }
 
     func cameraController(_ controller: CameraController, didCapturePhotoData data: Data, previewImage: UIImage?, usedRawFallback: Bool) {
+        dismissRetinaFlashIfActive()
         if let previewImage {
             latestImage = previewImage
             thumbnailButton.setImage(previewImage, for: .normal)
@@ -923,6 +974,6 @@ extension CameraViewController: CameraControllerDelegate {
     }
 
     func cameraController(_ controller: CameraController, didFailWithError error: Error) {
-        // Keep interface responsive on transient capture errors
+        dismissRetinaFlashIfActive()
     }
 }

@@ -72,38 +72,40 @@ struct IPhone6sProfile: Equatable {
     static let rear6s = IPhone6sProfile()
 
     /// Calibrated separately for original iPhone 6s front 5MP FaceTime HD camera:
-    /// neutral-cool indoor balance, gentle facial highlight roll-off, natural skin texture, zero beauty smoothing.
+    /// natural slightly warm skin tones, restrained saturation, soft forehead/cheek highlight roll-off,
+    /// preserved under-eye shadows, eyebrows, eyelashes, facial hair & hair texture.
+    /// Zero beauty smoothing, zero excessive sharpening, zero fake grain, zero orange/sepia cast.
     static let front6s = IPhone6sProfile(
-        daylightTempDeltaK: 20,
-        indoorTempDeltaK: -35,
-        lowLightTempDeltaK: -20,
+        daylightTempDeltaK: 75,
+        indoorTempDeltaK: 15,
+        lowLightTempDeltaK: 10,
         daylightTint: 0.0,
-        indoorTint: 0.5,
-        warmSceneDamping: 0.92,
+        indoorTint: 0.3,
+        warmSceneDamping: 0.90,
         exposureOffsetEV: -0.04,
         maxBrightScenePullEV: -0.14,
-        skinHighlightGuardEV: -0.08,
+        skinHighlightGuardEV: -0.10,
         blackPoint: 0.00,
         shadowKneeOut: 0.214,
-        midtoneOut: 0.494,
-        highlightKneeOut: 0.748,
-        highlightCeiling: 0.978,
+        midtoneOut: 0.495,
+        highlightKneeOut: 0.745,
+        highlightCeiling: 0.972,
         hdrShadowKneeOut: 0.224,
-        hdrHighlightCeiling: 0.960,
-        hdrHighlightCompression: 0.92,
+        hdrHighlightCeiling: 0.958,
+        hdrHighlightCompression: 0.91,
         daylightContrast: 1.00,
         indoorContrast: 0.99,
         lowLightContrast: 0.985,
-        globalSaturation: 0.94,
-        skinSaturation: 0.95,
+        globalSaturation: 0.92,
+        skinSaturation: 0.98,
         redSaturation: 1.01,
-        greenSaturation: 0.90,
-        blueSkySaturation: 0.95,
+        greenSaturation: 0.89,
+        blueSkySaturation: 0.94,
         redLuminanceShift: -0.008,
         greenHueShiftDegrees: 0.5,
         indoorNoiseReduction: 0.0,
         lowLightNoiseReduction: 0.002,
-        baseSharpness: 0.04,
+        baseSharpness: 0.045,
         sharpnessRadius: 1.0
     )
 }
@@ -244,25 +246,28 @@ final class IPhone6sImageProcessor {
     }
 
     /// Single-pass separated rendering pipeline shared by BOTH live preview and still capture.
+    /// When `emulate5MP` is true (front-camera optional mode), downsamples AFTER texture rendering
+    /// using high-quality Lanczos resampling to ~5.0 MP (2592x1944 at 4:3) with ZERO post-resize sharpening.
     func process(
         _ input: CIImage,
         metrics: SceneMetrics,
         sensorRole: CameraSensorRole,
         hdrMode: HDRMode,
-        isStillCapture: Bool
+        isStillCapture: Bool,
+        emulate5MP: Bool = false
     ) -> CIImage {
         let originalExtent = input.extent
         let profile = activeProfile(for: sensorRole)
         let condition = metrics.condition
         var img = input
 
-        // Stage 2: White Balance Correction (single subtle stage — zero yellow cast, zero double-warming!)
+        // Stage 2: White Balance Correction (single stage — zero yellow cast, zero double-warming!)
         img = applyWhiteBalance(img, profile: profile, metrics: metrics, condition: condition)
 
         // Stage 3: Exposure Rendering (prevents bright blown faces & clipped daylight; never lifts dark scenes)
         img = applyExposureRendering(img, profile: profile, metrics: metrics)
 
-        // Stage 4: Tone Curve (+ mild global contrast + optional subtle Auto-HDR roll-off)
+        // Stage 4: Tone Mapping (+ mild global contrast + optional subtle Auto-HDR roll-off)
         img = applyToneCurve(img, profile: profile, condition: condition, hdrMode: hdrMode, metrics: metrics)
 
         // Stage 5: Color Rendering (3D LUT — zero extra warmth added here!)
@@ -273,10 +278,32 @@ final class IPhone6sImageProcessor {
             img = applyNoiseReduction(img, profile: profile, condition: condition, metrics: metrics)
         }
 
-        // Stage 7: Sharpening (extremely restrained; zero halos)
+        // Stage 7: Texture Rendering / Restrained Sharpening (zero halos, zero post-resize sharpen!)
         img = applySharpening(img, profile: profile, metrics: metrics)
+        img = img.cropped(to: originalExtent)
 
-        return img.cropped(to: originalExtent)
+        // Stage 8: Optional High-Quality 5MP Emulation Resample (iPhone 6s FaceTime HD 5.04 MP)
+        if isStillCapture && emulate5MP && sensorRole == .front {
+            img = downsampleTo5MP(img)
+        }
+
+        return img
+    }
+
+    /// High-quality Lanczos resample to ~5.04 MP (2592x1944 for 4:3) preserving aspect ratio.
+    /// Never upscales smaller captures and applies zero sharpening after resizing.
+    private func downsampleTo5MP(_ input: CIImage) -> CIImage {
+        let targetPixels: CGFloat = 5_038_848.0 // 2592 * 1944
+        let currentPixels = input.extent.width * input.extent.height
+        guard currentPixels > targetPixels * 1.05,
+              let lanczos = CIFilter(name: "CILanczosScaleTransform") else {
+            return input
+        }
+        let scale = sqrt(targetPixels / currentPixels)
+        lanczos.setValue(input, forKey: kCIInputImageKey)
+        lanczos.setValue(scale, forKey: kCIInputScaleKey)
+        lanczos.setValue(1.0, forKey: kCIInputAspectRatioKey)
+        return lanczos.outputImage ?? input
     }
 
     // MARK: - Stage 2: White Balance Correction
