@@ -105,8 +105,8 @@
     hdrMode: "off",         // "auto" | "on" | "off" (default Off = pure authentic 6s curve)
     liveOn: false,          // Live Photos concentric rings indicator + capture pulse
     timerSec: 0,            // 0 | 3 | 10
-    filterIdx: 0,           // 0 = None (pure iPhone 6s), 1 = Golden (Pinterest_(5).mp4)
-    streakIdx: 1,           // 0 = Off, 1 = Soft natural old-iPhone lens streak (default ON), 2 = Strong
+    filterIdx: 0,           // 0 = None (clean natural iPhone 6s)
+    streakIdx: 0,           // 0 = Off by default (clean natural output; optional toggle in Filters)
     filterOpen: false,
     subMenu: null,          // null | "flash" | "hdr" | "timer"
     gridVisible: true,      // ON by default matching iPhone 6s reference screen
@@ -276,6 +276,7 @@
       hdrAmount: hdrAmt,
       filterIdx: state.filterIdx,
       streakAmount: STREAK_LEVELS[state.streakIdx].val,
+      isFront: !state.sampleMode && state.facingMode === "user",
       stabX: gyroActive && !state.sampleMode ? stabX : 0,
       stabY: gyroActive && !state.sampleMode ? stabY : 0,
       focusX: state.focusX,
@@ -649,12 +650,7 @@
     } else {
       outH = Math.round(srcW / targetAspect);
     }
-    const maxDim = 2048;
-    if (Math.max(outW, outH) > maxDim) {
-      const s = maxDim / Math.max(outW, outH);
-      outW = Math.round(outW * s);
-      outH = Math.round(outH * s);
-    }
+    // Zero artificial downsampling / zero upscaling — preserve full native stream dimensions!
     outW = Math.max(2, outW - (outW % 2));
     outH = Math.max(2, outH - (outH % 2));
 
@@ -662,7 +658,7 @@
     if (eng && eng.supported) {
       const ok = eng.render(source, srcW, srcH, outW, outH, getRenderOpts(performance.now() * 0.001, true, autoFired));
       if (ok) {
-        return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.92));
+        return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.96));
       }
     }
     return null;

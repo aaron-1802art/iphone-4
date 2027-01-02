@@ -41,6 +41,11 @@ final class CameraController: NSObject {
     var flashMode: FlashIconView.Mode = .auto
     var hdrMode: HDRMode = .off
     var resolutionMode: PhotoResolutionMode = .standard12MP
+    var keepOriginalForComparison: Bool = true
+
+    var sensorRole: CameraSensorRole {
+        (currentPosition == .front) ? .front : .rear
+    }
 
     private(set) var supportsMaxResolution = false
     private var standard12MPDimensions: CMVideoDimensions?
@@ -49,6 +54,7 @@ final class CameraController: NSObject {
     private var frameCounter = 0
     private var cachedMetrics: SceneMetrics = .neutral
     private var pendingCaptureHDR: HDRMode = .off
+    private var pendingCaptureRole: CameraSensorRole = .rear
     private var observersRegistered = false
 
     var isMirrored: Bool {
@@ -189,6 +195,7 @@ final class CameraController: NSObject {
             }
 
             self.pendingCaptureHDR = self.hdrMode
+            self.pendingCaptureRole = self.sensorRole
             self.photoOutput.capturePhoto(with: settings, delegate: self)
         }
     }
@@ -526,6 +533,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
         let processed = processor.process(
             inputImage,
             metrics: cachedMetrics,
+            sensorRole: sensorRole,
             hdrMode: hdrMode,
             isStillCapture: false
         )
@@ -546,7 +554,16 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
 
         guard let rawData = photo.fileDataRepresentation() else { return }
 
-        // Single-pass processing; if Core Image or JPEG encoding ever fails, preserve the original capture!
+        // Keep unmodified original capture in Documents/DebugOriginals/ for side-by-side calibration
+        if keepOriginalForComparison {
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let dbgDir = docs.appendingPathComponent("DebugOriginals", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dbgDir, withIntermediateDirectories: true)
+            let origURL = dbgDir.appendingPathComponent("orig_\(pendingCaptureRole.rawValue)_\(Int(Date().timeIntervalSince1970 * 1000)).jpg")
+            try? rawData.write(to: origURL, options: .atomic)
+        }
+
+        // Single-pass calibrated processing; if processing or JPEG encode ever fails, keep the raw original!
         var finalData: Data = rawData
         var usedRawFallback = true
 
@@ -555,10 +572,11 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
             let processed = processor.process(
                 uprightImage,
                 metrics: metrics,
+                sensorRole: pendingCaptureRole,
                 hdrMode: pendingCaptureHDR,
                 isStillCapture: true
             )
-            if let encodedData = processor.encodeJPEG(from: processed, metadata: photo.metadata, quality: 0.94) {
+            if let encodedData = processor.encodeJPEG(from: processed, metadata: photo.metadata, quality: 0.96) {
                 finalData = encodedData
                 usedRawFallback = false
             }

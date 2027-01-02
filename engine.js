@@ -127,7 +127,8 @@
     uniform float u_flashLook;     // 0.0 = natural 6s, 0.55 = live flash preview, 1.0 = full True Tone flash pop
     uniform float u_hdrAmount;     // 0.0 = classic 6s, 1.0 = subtle iOS 9 Auto-HDR
     uniform float u_filterIdx;     // 0 = None (pure 6s), 1 = Golden (Pinterest_(5)), 2..9 = classic iOS 9 filters
-    uniform float u_streakAmount;  // 0.0 = off, 0.65 = soft old-iPhone lens streak, 1.0 = stronger
+    uniform float u_streakAmount;  // 0.0 = off (default clean 6s), 0.65 = soft lens streak, 1.0 = stronger
+    uniform float u_isFront;       // 0.0 = rear 1x sensor, 1.0 = front FaceTime HD calibration
     uniform vec2 u_stabOffset;
     uniform vec2 u_focusPoint;
     uniform float u_focusStrength;
@@ -252,55 +253,55 @@
       base.g = texture(u_tex, uv).g;
       base.b = texture(u_tex, clamp(uv - caOff, 0.0, 1.0)).b;
 
-      // 1. Authentic silky 2015 iPhone 6s optical rendering (edge energy ~9.5-12.6, ZERO Deep Fusion crunch!)
-      float blurRad = mix(1.10, 2.35, smoothstep(0.18, 0.72, edgeDist)) / max(u_zoom, 1.0);
-      vec2 bp = blurRad / max(u_texSize, vec2(1.0));
-      vec3 optBlur = base * 0.24;
-      optBlur += texture(u_tex, clamp(uv + vec2( bp.x,   0.0), 0.0, 1.0)).rgb * 0.095;
-      optBlur += texture(u_tex, clamp(uv + vec2(-bp.x,   0.0), 0.0, 1.0)).rgb * 0.095;
-      optBlur += texture(u_tex, clamp(uv + vec2(  0.0,  bp.y), 0.0, 1.0)).rgb * 0.095;
-      optBlur += texture(u_tex, clamp(uv + vec2(  0.0, -bp.y), 0.0, 1.0)).rgb * 0.095;
-      optBlur += texture(u_tex, clamp(uv + vec2( bp.x,  bp.y) * 0.75, 0.0, 1.0)).rgb * 0.095;
-      optBlur += texture(u_tex, clamp(uv + vec2(-bp.x,  bp.y) * 0.75, 0.0, 1.0)).rgb * 0.095;
-      optBlur += texture(u_tex, clamp(uv + vec2( bp.x, -bp.y) * 0.75, 0.0, 1.0)).rgb * 0.095;
-      optBlur += texture(u_tex, clamp(uv + vec2(-bp.x, -bp.y) * 0.75, 0.0, 1.0)).rgb * 0.095;
+      // 1. Clean natural optical rendering (NO heavy blur, NO artificial sharpening halos!)
+      vec2 bp = (0.75 / max(u_zoom, 1.0)) / max(u_texSize, vec2(1.0));
+      vec3 optSoft = (
+        texture(u_tex, clamp(uv + vec2( bp.x,   0.0), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(-bp.x,   0.0), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(  0.0,  bp.y), 0.0, 1.0)).rgb +
+        texture(u_tex, clamp(uv + vec2(  0.0, -bp.y), 0.0, 1.0)).rgb
+      ) * 0.25;
 
-      // Tap-to-focus gentle shallow edge falloff
+      // Tap-to-focus gentle edge falloff only (keeps tapped subject crisp & natural)
       vec2 fDelta = v_uv - u_focusPoint;
       fDelta.x *= (u_outSize.x / max(u_outSize.y, 1.0));
-      float inFocus = 1.0 - smoothstep(0.16, 0.62, length(fDelta));
-      float outSoft = (1.0 - inFocus) * u_focusStrength * 0.22;
+      float inFocus = 1.0 - smoothstep(0.18, 0.66, length(fDelta));
+      float outSoft = (1.0 - inFocus) * u_focusStrength * 0.14;
+      vec3 col = mix(base, optSoft, clamp(0.10 + outSoft, 0.0, 0.35));
 
-      float softMix = clamp(mix(0.34, 0.62, smoothstep(0.20, 0.72, edgeDist)) + outSoft, 0.0, 0.80);
-      vec3 col = mix(base, optBlur, softMix);
-
-      // User EV exposure control (-2..+2 EV)
+      // User EV exposure control (-2..+2 EV) + subtle highlight guard (prevents excessively bright faces)
       col *= exp2(u_exposureEV);
-
-      // 2. Authentic iPhone 6s True Tone Flash Illumination (radial subject pop + ambient room falloff!)
-      float fMask = 0.0;
-      if (u_flashLook > 0.01) {
-        vec2 flashOrigin = mix(vec2(0.5, 0.56), u_focusPoint, 0.35);
-        vec2 fv = v_uv - flashOrigin;
-        fv.x *= (u_outSize.x / max(u_outSize.y, 1.0));
-        float fr2 = dot(fv, fv);
-        fMask = exp(-fr2 * 2.25);
-        // Center subject gleams brightly, distant ambient room falls softly into dusty charcoal (~0.14-0.25)
-        float evDelta = mix(-0.46, 0.36, fMask) * u_flashLook;
-        col *= exp2(evDelta);
-        // Slight crisp specular lift on flash-lit skin & lips
-        float preL = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col += vec3(1.04, 0.99, 0.92) * smoothstep(0.42, 0.88, preL) * fMask * 0.085 * u_flashLook;
+      float sceneWarm = clamp(texture(u_sceneTex, vec2(0.5)).r - texture(u_sceneTex, vec2(0.5)).b, -0.4, 0.4);
+      if (sceneLuma > 0.56) {
+        col *= exp2(-0.08 * min(1.0, (sceneLuma - 0.56) / 0.26));
+      } else if (u_isFront > 0.5 && sceneLuma > 0.42) {
+        col *= exp2(-0.06 * min(1.0, (sceneLuma - 0.42) / 0.18));
       }
 
-      // 3. Soft dreamy specular bloom (glossy skin sheen, lips, white tees, ceiling bulbs)
+      // 2. White balance correction (single clean stage — ZERO yellow cast, ZERO quadruple-warming!)
       float isGolden = (u_filterIdx > 0.5 && u_filterIdx < 1.5) ? 1.0 : 0.0;
+      float warmDamp = clamp(1.0 - max(0.0, sceneWarm) * 3.8, 0.0, 1.0);
+      vec3 wbRear  = lumMatch(mix(vec3(1.0), vec3(1.016, 1.002, 0.982), warmDamp * (1.0 - lowLight * 0.7)));
+      vec3 wbFront = lumMatch(mix(vec3(0.996, 1.000, 1.008), vec3(0.985, 1.000, 1.022), max(0.0, sceneWarm) * 2.5));
+      col *= mix(wbRear, wbFront, u_isFront);
+
+      // Optional flash falloff (restrained — NO harsh white blown faces!)
+      if (u_flashLook > 0.01) {
+        vec2 flashOrigin = mix(vec2(0.5, 0.54), u_focusPoint, 0.30);
+        vec2 fv = v_uv - flashOrigin;
+        fv.x *= (u_outSize.x / max(u_outSize.y, 1.0));
+        float fMask = exp(-dot(fv, fv) * 2.1);
+        float evDelta = mix(-0.28, 0.12, fMask) * u_flashLook;
+        col *= exp2(evDelta);
+      }
+
+      // 3. Minimal specular bloom (clean highlights, zero hazy veil unless Golden filter is active)
       vec3 tightBloom = texture(u_bloomTex, v_uv).rgb;
       vec3 wideBloom = texture(u_wideBloomTex, v_uv).rgb;
-      float bloomGain = mix(0.16, 0.26, lowLight) + u_flashLook * 0.14 + isGolden * 0.16;
-      vec3 bloomTint = mix(vec3(1.05, 1.00, 0.94), vec3(1.12, 1.01, 0.80), isGolden);
+      float bloomGain = mix(0.035, 0.075, lowLight) + u_flashLook * 0.04 + isGolden * 0.16;
+      vec3 bloomTint = mix(vec3(1.00, 1.00, 1.00), vec3(1.12, 1.01, 0.80), isGolden);
       col += tightBloom * bloomTint * bloomGain;
-      col += wideBloom  * bloomTint * (bloomGain * 0.80);
+      col += wideBloom  * bloomTint * (bloomGain * 0.55);
 
       // 3b. Natural old-iPhone pocket-lens light streak (diagonal soft flare on bright lights/bulbs only!)
       // Samples smooth 1/4-res bloom buffer so walls/text/faces stay clean with ZERO harsh full-screen bars.
@@ -338,60 +339,22 @@
         col += (streakMain * mainTint * 0.24 + streakCross * crossTint * 0.11) * u_streakAmount;
       }
 
-      // 4. Classic 2015 iPhone 6s S-curve with creamy highlights & optional Auto-HDR cushion
-      col = iSight6sCurve(col * mix(1.03, 1.07, u_flashLook * 0.6), u_hdrAmount);
+      // 4. Clean natural tone curve (true blacks, preserved shadows, soft highlight roll-off — NO washed haze!)
+      col = iSight6sCurve(col, u_hdrAmount);
 
-      // 5. Measured iPhone 6s Color Science (daylight + flash reference calibration)
-      //    - Deep shadows: faint warm-taupe/espresso cast (measured sh: 0.098, 0.081, 0.075)
-      //    - Mid-shadow ambient walls (flash): dusty cool-mauve/slate (measured wall_right: 0.251, 0.243, 0.263)
-      //    - Highlights: creamy warm-peach/ivory white (measured hi: 0.926, 0.859, 0.806 & daylight tee: 0.724, 0.701, 0.615)
-      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float skinMask = clamp((col.r - col.b) * 2.4, 0.0, 1.0)
-        * smoothstep(0.18, 0.82, col.r)
-        * (1.0 - smoothstep(0.32, 0.75, col.r - col.g));
-
-      float wShad = 1.0 - smoothstep(0.03, 0.34, luma);
-      float wHigh = smoothstep(0.56, 0.94, luma);
-      float wMid = clamp(1.0 - wShad - wHigh, 0.0, 1.0);
-
-      vec3 sTint = lumMatch(mix(vec3(1.04, 0.99, 0.97), vec3(1.07, 0.98, 0.96), max(lowLight, u_flashLook)));
-      vec3 mTint = lumMatch(mix(vec3(1.015, 1.00, 0.985), vec3(0.99, 0.965, 1.05), u_flashLook * (1.0 - fMask) * 0.85));
-      vec3 hTint = lumMatch(mix(vec3(1.045, 1.01, 0.935), vec3(1.065, 0.995, 0.92), u_flashLook * 0.7));
-      float tintStr = mix(0.58, 0.74, max(lowLight, u_flashLook * 0.7));
-      col *= mix(vec3(1.0), sTint * wShad + mTint * wMid + hTint * wHigh, tintStr);
-
-      // Gentle porcelain-peach skin warmth protection (exact f_08-f_11 skin tone: 0.87, 0.66, 0.58)
-      vec3 skinWarm = lumMatch(vec3(1.055, 0.995, 0.945));
-      col *= mix(vec3(1.0), skinWarm, skinMask * (0.28 + u_flashLook * 0.24));
-
-      // 6. Measured restrained early-12MP saturation (sat50=0.09-0.26, sat90=0.32-0.43 — NO modern neon punch!)
+      // 5. Restrained natural saturation (zero orange grade, zero double-warming, natural skin tones!)
       float satL = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float baseSat = mix(0.91, 0.86, u_flashLook * 0.6);
-      float satAmt = mix(baseSat, 1.02, skinMask * 0.65);
-      // Soft desaturation roll-off on peak highlights so lips/skin/white tees stay silky & creamy
-      satAmt *= mix(1.0, 0.86, smoothstep(0.76, 0.96, satL));
+      float skinMask = clamp((col.r - col.b) * 2.2, 0.0, 1.0)
+        * smoothstep(0.16, 0.80, col.r)
+        * (1.0 - smoothstep(0.32, 0.75, col.r - col.g));
+      float baseSat = mix(0.93, 0.94, u_isFront);
+      float satAmt = mix(baseSat, 0.97, skinMask * 0.7);
       col = mix(vec3(satL), col, satAmt);
 
-      // 7. Milky lifted iPhone 6s black floor (measured p1=0.049-0.062, p5=0.065-0.084, dark_bg=0.14)
-      vec3 floorDay = vec3(0.036, 0.033, 0.033);
-      vec3 floorLow = vec3(0.058, 0.050, 0.048);
-      vec3 floorCol = mix(floorDay, floorLow, max(lowLight, u_flashLook * 0.9));
-      col = floorCol + max(col, vec3(0.0)) * (1.0 - floorCol * 0.92);
-
-      // 8. Fine 12MP low-chroma organic sensor grain (resolution-normalized for preview/2K still parity!)
-      float refScale = 720.0 / max(u_outSize.y, 1.0);
-      vec2 gUV = floor(v_uv * u_outSize * refScale * 1.05);
-      float n1 = hash(gUV + fract(u_time * 17.37) * 167.3) - 0.5;
-      float n2 = hash(gUV + vec2(37.1, 59.3) + fract(u_time * 11.19) * 131.7) - 0.5;
-      float n3 = hash(gUV + vec2(79.7, 23.1) + fract(u_time * 7.61) * 97.9) - 0.5;
-      float grainMask = mix(0.95, 0.14, smoothstep(0.06, 0.72, satL));
-      float grainGain = mix(0.005, 0.023, max(lowLight, u_flashLook * 0.65 * (1.0 - fMask)));
-      col += mix(vec3(n1), vec3(n1, n2, n3), 0.16) * grainGain * grainMask;
-
-      // 9. Gentle natural 2015 f/2.2 lens vignette
-      float vigStr = mix(0.14, 0.22, u_flashLook * 0.7);
-      float vig = 1.0 - smoothstep(0.28, 0.98, dist2 * 1.65) * vigStr;
-      col *= clamp(vig, 0.68, 1.0);
+      // 6. Subtle natural lens vignette only (zero artificial film grain, zero milky lifted black fog!)
+      float vigStr = mix(0.08, 0.12, u_flashLook * 0.5);
+      float vig = 1.0 - smoothstep(0.32, 1.02, dist2 * 1.55) * vigStr;
+      col *= clamp(vig, 0.82, 1.0);
 
       // Optional classic iOS 9 filter (0 = None = pure iPhone 6s!)
       col = applyClassicFilter(clamp(col, 0.0, 1.0), u_filterIdx);
@@ -499,7 +462,7 @@
       this.uComp = this._cache(this.compProg, [
         "u_tex", "u_bloomTex", "u_wideBloomTex", "u_sceneTex",
         "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY",
-        "u_exposureEV", "u_flashLook", "u_hdrAmount", "u_filterIdx", "u_streakAmount",
+        "u_exposureEV", "u_flashLook", "u_hdrAmount", "u_filterIdx", "u_streakAmount", "u_isFront",
         "u_stabOffset", "u_focusPoint", "u_focusStrength"
       ]);
 
@@ -588,7 +551,8 @@
         flashLook = 0.0,
         hdrAmount = 0.0,
         filterIdx = 0,
-        streakAmount = 0.65,
+        streakAmount = 0.0,
+        isFront = false,
         stabX = 0,
         stabY = 0,
         focusX = 0.5,
@@ -684,6 +648,7 @@
       gl.uniform1f(this.uComp.u_hdrAmount, hdrAmount);
       gl.uniform1f(this.uComp.u_filterIdx, filterIdx);
       gl.uniform1f(this.uComp.u_streakAmount, streakAmount);
+      gl.uniform1f(this.uComp.u_isFront, isFront ? 1.0 : 0.0);
       gl.uniform2f(this.uComp.u_stabOffset, stabX, stabY);
       gl.uniform2f(this.uComp.u_focusPoint, focusX, focusY);
       gl.uniform1f(this.uComp.u_focusStrength, focusStrength);
