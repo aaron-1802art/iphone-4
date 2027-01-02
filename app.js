@@ -130,7 +130,7 @@
     timerInterval: null
   };
 
-  // WebGL2 Engines (preview + dedicated offscreen photo capture engine for 100% parity)
+  // WebGL2 Engines (preview + lazy offscreen photo capture engine for 100% parity)
   const previewEngine = new IPhone6sCameraEngine(sensorCanvas);
   let offscreenPhotoCanvas = null;
   let photoEngine = null;
@@ -143,6 +143,22 @@
   let focusHideTimeout = null;
   let focusActive = false;
   let longPressTimer = null;
+  let viewerCloseTimer = null;
+  let viewerOpen = false;
+
+  // Recover gracefully if iOS Safari evicts the WebGL2 context under memory pressure
+  sensorCanvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    previewEngine.supported = false;
+  });
+  sensorCanvas.addEventListener("webglcontextrestored", () => {
+    previewEngine.supported = Boolean(previewEngine.gl);
+    if (previewEngine.supported) {
+      previewEngine.fbos = null;
+      previewEngine._init();
+      resumeCameraIfNeeded();
+    }
+  });
 
   // Persistent Gallery (IndexedDB)
   const DB_NAME = "camera01_gallery_db";
@@ -314,7 +330,7 @@
 
   function renderLoop(ts) {
     rafId = requestAnimationFrame(renderLoop);
-    if (!previewEngine.supported) return;
+    if (viewerOpen || document.hidden || !previewEngine.supported) return;
     const src = getLiveSource();
     if (!src) return;
 
@@ -366,6 +382,18 @@
 
         const track = stream.getVideoTracks()[0];
         if (track) {
+          track.addEventListener("ended", () => {
+            if (!document.hidden && !viewerOpen && !state.sampleMode) {
+              initCamera();
+            }
+          });
+          track.addEventListener("unmute", () => {
+            if (!document.hidden && !state.sampleMode) {
+              videoEl.play().catch(() => {});
+              startRenderLoop();
+              renderNow();
+            }
+          });
           const caps = track.getCapabilities ? track.getCapabilities() : {};
           state.hardwareZoom = Boolean(caps && caps.zoom);
           state.minZoom = caps && caps.zoom && typeof caps.zoom.min === "number" ? caps.zoom.min : 1.0;
@@ -383,6 +411,39 @@
       }
     })();
     return state.initInFlight;
+  }
+
+  function isStreamAlive() {
+    if (!state.stream) return false;
+    const tracks = state.stream.getVideoTracks();
+    return tracks.length > 0 && tracks.some((t) => t.readyState === "live" && t.enabled);
+  }
+
+  function resumeCameraIfNeeded() {
+    if (document.hidden || viewerOpen) return;
+    if (state.sampleMode) {
+      startRenderLoop();
+      renderNow();
+      return;
+    }
+    if (!isStreamAlive()) {
+      initCamera();
+      return;
+    }
+    if (videoEl.srcObject !== state.stream) {
+      videoEl.srcObject = state.stream;
+    }
+    if (videoEl.paused || videoEl.readyState < 2) {
+      videoEl.play().then(() => {
+        startRenderLoop();
+        renderNow();
+      }).catch(() => {
+        initCamera();
+      });
+    } else {
+      startRenderLoop();
+      renderNow();
+    }
   }
 
   function stopCamera() {
@@ -612,12 +673,23 @@
       const blob = await renderProcessedPhoto(src.el, src.w, src.h, autoFired);
       if (blob) {
         const url = URL.createObjectURL(blob);
+        // Generate compact square thumbnail so Photos carousel never spikes iOS Safari memory
+        let thumbUrl = url;
+        if (offscreenPhotoCanvas && offscreenPhotoCanvas.width > 0) {
+          const tc = document.createElement("canvas");
+          tc.width = 160; tc.height = 160;
+          const sw = offscreenPhotoCanvas.width, sh = offscreenPhotoCanvas.height, s = Math.min(sw, sh);
+          if (s > 0) {
+            tc.getContext("2d").drawImage(offscreenPhotoCanvas, (sw - s) / 2, (sh - s) / 2, s, s, 0, 0, 160, 160);
+            thumbUrl = tc.toDataURL("image/jpeg", 0.80);
+          }
+        }
         await addItemToGallery({
           id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           type: "photo",
           url,
           blob,
-          thumbUrl: url,
+          thumbUrl,
           ext: "jpg",
           mime: "image/jpeg",
           modeTag: state.mode,
@@ -831,10 +903,15 @@
     carouselRaf = requestAnimationFrame(step);
   }
 
+  function releasePreviewVideo() {
+    previewVideo.pause();
+    previewVideo.removeAttribute("src");
+    previewVideo.load();
+  }
+
   function renderHero() {
     if (galleryItems.length === 0) {
-      previewVideo.pause();
-      previewModal.hidden = true;
+      closeViewer();
       thumbImg.removeAttribute("src");
       return;
     }
@@ -843,12 +920,37 @@
     const isP = it.type === "photo";
     previewImg.hidden = !isP;
     previewVideo.hidden = isP;
-    if (isP) { previewVideo.pause(); previewImg.src = it.url; }
-    else { previewVideo.src = it.url; previewVideo.play().catch(() => {}); }
+    if (isP) {
+      releasePreviewVideo();
+      previewImg.src = it.url;
+    } else {
+      previewImg.removeAttribute("src");
+      previewVideo.src = it.url;
+      previewVideo.play().catch(() => {});
+    }
     const d = new Date(it.createdAt || Date.now());
     pvDate.textContent = `${d.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]} ${d.getFullYear()}`;
     downloadLink.href = it.url;
     downloadLink.download = `iphone6s_${it.createdAt}.${it.ext}`;
+  }
+
+  function populateViewerCards() {
+    galleryThumbs.innerHTML = "";
+    carouselCardEls = [];
+    galleryItems.forEach((it, idx) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pv-card";
+      b.innerHTML = `<img src="${it.thumbUrl || it.url}" alt="" decoding="async" />`;
+      b.addEventListener("click", () => {
+        if (Math.abs(carouselDragMoved) > 8) return;
+        galleryIndex = idx;
+        renderHero();
+        animateCarouselTo(idx);
+      });
+      galleryThumbs.appendChild(b);
+      carouselCardEls.push(b);
+    });
   }
 
   function openViewer() {
@@ -856,29 +958,50 @@
       showToast("No photos yet");
       return;
     }
-    galleryIndex = 0; carouselPos = 0;
-    galleryThumbs.innerHTML = ""; carouselCardEls = [];
-    galleryItems.forEach((it, idx) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "pv-card";
-      b.innerHTML = `<img src="${it.thumbUrl || it.url}" alt="" />`;
-      b.addEventListener("click", () => {
-        if (Math.abs(carouselDragMoved) > 8) return;
-        galleryIndex = idx; renderHero(); animateCarouselTo(idx);
-      });
-      galleryThumbs.appendChild(b);
-      carouselCardEls.push(b);
-    });
+    clearTimeout(viewerCloseTimer);
+    viewerOpen = true;
+    // Free secondary offscreen WebGL2 context so iOS Safari never evicts the live camera decoder/context
+    if (photoEngine) {
+      try { photoEngine.dispose(); } catch { /* noop */ }
+      photoEngine = null;
+      offscreenPhotoCanvas = null;
+    }
+    galleryIndex = 0;
+    carouselPos = 0;
+    populateViewerCards();
     renderHero();
     layoutCarousel();
     previewModal.hidden = false;
-    requestAnimationFrame(() => previewModal.classList.add("is-open"));
+    previewModal.style.pointerEvents = "";
+    requestAnimationFrame(() => {
+      if (viewerOpen) previewModal.classList.add("is-open");
+    });
   }
 
   function closeViewer() {
-    previewVideo.pause();
+    clearTimeout(viewerCloseTimer);
+    viewerOpen = false;
+    carouselDragging = false;
+    if (carouselRaf) { cancelAnimationFrame(carouselRaf); carouselRaf = null; }
+    releasePreviewVideo();
+    previewImg.removeAttribute("src");
     previewModal.classList.remove("is-open");
-    setTimeout(() => { if (!previewModal.classList.contains("is-open")) previewModal.hidden = true; }, 280);
+    previewModal.style.pointerEvents = "none";
+    viewerCloseTimer = setTimeout(() => {
+      if (!viewerOpen) {
+        previewModal.hidden = true;
+        galleryThumbs.innerHTML = "";
+        carouselCardEls = [];
+      }
+    }, 280);
+    // Immediately resume camera video & WebGL loop (handles iOS Safari pause/track-end after viewing media!)
+    requestAnimationFrame(() => {
+      layoutViewfinder();
+      resumeCameraIfNeeded();
+    });
+    setTimeout(() => {
+      if (!viewerOpen) resumeCameraIfNeeded();
+    }, 320);
   }
 
   // Wire Top Bar Controls
@@ -964,8 +1087,17 @@
       const tx = db.transaction(STORE_NAME, "readwrite");
       tx.objectStore(STORE_NAME).delete(it.id);
     }
-    if (galleryIndex >= galleryItems.length) galleryIndex = Math.max(0, galleryItems.length - 1);
-    openViewer();
+    if (galleryItems.length === 0) {
+      thumbImg.removeAttribute("src");
+      closeViewer();
+      return;
+    }
+    if (galleryIndex >= galleryItems.length) galleryIndex = galleryItems.length - 1;
+    carouselPos = galleryIndex;
+    populateViewerCards();
+    renderHero();
+    layoutCarousel();
+    thumbImg.src = galleryItems[0].thumbUrl || galleryItems[0].url;
   });
 
   downloadLink.addEventListener("click", async (e) => {
@@ -1123,8 +1255,17 @@
   sampleImg.addEventListener("load", () => { if (state.sampleMode) renderNow(); });
   window.addEventListener("resize", layoutViewfinder);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stopCamera();
-    else if (!state.sampleMode) initCamera();
+    if (document.hidden) {
+      stopCamera();
+    } else {
+      resumeCameraIfNeeded();
+    }
+  });
+  window.addEventListener("pageshow", () => {
+    resumeCameraIfNeeded();
+  });
+  window.addEventListener("focus", () => {
+    resumeCameraIfNeeded();
   });
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { state.subMenu = null; state.filterOpen = false; closeViewer(); syncUI(); }
