@@ -13,6 +13,7 @@
 		A1B2C3D4E5F6000000000001 /* IPhone6sImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000002 /* IPhone6sImageProcessor.swift */; };
 		A1B2C3D4E5F6000000000003 /* ProcessedPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000004 /* ProcessedPreviewView.swift */; };
 		A1B2C3D4E5F6000000000005 /* CameraRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000006 /* CameraRootView.swift */; };
+		A1B2C3D4E5F6000000000007 /* Front6sCalibrationLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000008 /* Front6sCalibrationLab.swift */; };
 		E69859BC1524472C928A0274 /* ClassicIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = C72ABEF0E30F49848D6F6485 /* ClassicIcons.swift */; };
 		ABB77631B6D142188899EEF6 /* ShutterButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BFC59E25FAE49118441663D /* ShutterButton.swift */; };
 		5156DCBD56D9446083349B54 /* ModeSelectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B2A70A2B5A7456EBEA090BA /* ModeSelectorView.swift */; };
@@ -31,6 +32,7 @@
 		A1B2C3D4E5F6000000000002 /* IPhone6sImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPhone6sImageProcessor.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000004 /* ProcessedPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessedPreviewView.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000006 /* CameraRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRootView.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000008 /* Front6sCalibrationLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Front6sCalibrationLab.swift; sourceTree = "<group>"; };
 		C72ABEF0E30F49848D6F6485 /* ClassicIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicIcons.swift; sourceTree = "<group>"; };
 		7BFC59E25FAE49118441663D /* ShutterButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShutterButton.swift; sourceTree = "<group>"; };
 		3B2A70A2B5A7456EBEA090BA /* ModeSelectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeSelectorView.swift; sourceTree = "<group>"; };
@@ -48,7 +50,7 @@
 		14BB57E8621746AD9B0358BE /* Products */ = {isa = PBXGroup; children = (48053C52DB414A0F91F5B823 /* iPhone4Cam.app */); name = Products; sourceTree = "<group>"; };
 		B98B5C9A9C564E3C90829E0A /* iPhone4Cam */ = {isa = PBXGroup; children = (276F99ACE5284C95B8C405AB, 6CA6B2FB520C42EF86B78345, 143731CF5B6D42F480A024A4, 64F788C833274A3DADBD7328, 1C0C175A4A10480AA3F047B3, C3022303B84348BE9CC6F57A, 0EE9217BB16D4AF38E7EA44A); path = iPhone4Cam; sourceTree = "<group>"; };
 		143731CF5B6D42F480A024A4 /* Audio */ = {isa = PBXGroup; children = (C1DE4153D97146D1A2BC9A78); path = Audio; sourceTree = "<group>"; };
-		64F788C833274A3DADBD7328 /* Camera */ = {isa = PBXGroup; children = (46ED8F0E820141FC905D0073, 7A92BA6A0ADB42C3BE90C2C2, A1B2C3D4E5F6000000000002); path = Camera; sourceTree = "<group>"; };
+		64F788C833274A3DADBD7328 /* Camera */ = {isa = PBXGroup; children = (46ED8F0E820141FC905D0073, 7A92BA6A0ADB42C3BE90C2C2, A1B2C3D4E5F6000000000002, A1B2C3D4E5F6000000000008); path = Camera; sourceTree = "<group>"; };
 		1C0C175A4A10480AA3F047B3 /* UI */ = {isa = PBXGroup; children = (C72ABEF0E30F49848D6F6485, 7BFC59E25FAE49118441663D, 3B2A70A2B5A7456EBEA090BA, 0DD1128A866940398F110382, 55EF14C2477348EDBC173332, 05668DA3B6D54BFEBCBBB9B5, A1B2C3D4E5F6000000000004, A1B2C3D4E5F6000000000006); path = UI; sourceTree = "<group>"; };
 /* End PBXGroup section */
 /* Begin PBXNativeTarget section */
@@ -84,7 +86,7 @@
 		69167BABC55749FD86F130F3 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (0EC7B757063A4435AF2CB78F); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 /* Begin PBXSourcesBuildPhase section */
-		CF84749596324053882BA0F1 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (65E48B8763CF45298634BCEE, F9D87384F0964264A5E00C63, 574775E3B3534B58AA2AAF2D, 82D397A070ED44DD95D68C57, C2A57C844EEF4C5D8470D3EB, A1B2C3D4E5F6000000000001, A1B2C3D4E5F6000000000003, A1B2C3D4E5F6000000000005, E69859BC1524472C928A0274, ABB77631B6D142188899EEF6, 5156DCBD56D9446083349B54, BAE495D52DC0460B868CE5DB, 37B84606574D4C15B03ECD7E, 7CC1B12FA4C44E459DC72E50); runOnlyForDeploymentPostprocessing = 0; };
+		CF84749596324053882BA0F1 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (65E48B8763CF45298634BCEE, F9D87384F0964264A5E00C63, 574775E3B3534B58AA2AAF2D, 82D397A070ED44DD95D68C57, C2A57C844EEF4C5D8470D3EB, A1B2C3D4E5F6000000000001, A1B2C3D4E5F6000000000003, A1B2C3D4E5F6000000000005, A1B2C3D4E5F6000000000007, E69859BC1524472C928A0274, ABB77631B6D142188899EEF6, 5156DCBD56D9446083349B54, BAE495D52DC0460B868CE5DB, 37B84606574D4C15B03ECD7E, 7CC1B12FA4C44E459DC72E50); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 /* Begin XCBuildConfiguration section */
 		A1ADC1DDBAC14D23A18E11E1 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {

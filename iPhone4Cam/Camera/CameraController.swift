@@ -48,6 +48,10 @@ final class CameraController: NSObject {
     var frontEmulate5MP: Bool = false
     /// Adjustable Retina Flash screen illumination warmth (0.0 = neutral white, 1.0 = warm True Tone).
     var retinaFlashWarmth: CGFloat = 0.25
+    /// Phase 4 experimental switches (default off/unchanged so production behavior & UI remain untouched).
+    var calibrationLabCaptureEnabled: Bool = false
+    var experimentDisableFaceMetering: Bool = false
+    var experimentFrontQualityPrioritization: AVCapturePhotoOutput.QualityPrioritization? = nil
 
     var sensorRole: CameraSensorRole {
         (currentPosition == .front) ? .front : .rear
@@ -202,8 +206,11 @@ final class CameraController: NSObject {
             }
 
             // Avoid excessive modern multi-frame HDR crunch when HDR is Off;
-            // allow balanced natural capture so the iPhone 6s pipeline renders clean texture.
-            let targetPrio: AVCapturePhotoOutput.QualityPrioritization = (self.hdrMode == .auto) ? .quality : .balanced
+            // allow experimental front-camera override (.speed / .balanced / .quality) for Phase 4 testing.
+            let defaultPrio: AVCapturePhotoOutput.QualityPrioritization = (self.hdrMode == .auto) ? .quality : .balanced
+            let targetPrio: AVCapturePhotoOutput.QualityPrioritization = (self.sensorRole == .front)
+                ? (self.experimentFrontQualityPrioritization ?? defaultPrio)
+                : defaultPrio
             if targetPrio.rawValue <= self.photoOutput.maxPhotoQualityPrioritization.rawValue {
                 settings.photoQualityPrioritization = targetPrio
             } else {
@@ -600,6 +607,26 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
             try? rawData.write(to: origURL, options: .atomic)
         }
 
+        // Phase 4 opt-in 4-variant calibration export (identical crop, orientation, sRGB + 2x2 sheet)
+        if calibrationLabCaptureEnabled && pendingCaptureRole == .front,
+           let dbgUpright = CIImage(data: rawData, options: [.applyOrientationProperty: true]) {
+            let dbgMetrics = processor.measureScene(of: dbgUpright)
+            let prioLabel: String
+            switch experimentFrontQualityPrioritization ?? ((pendingCaptureHDR == .auto) ? .quality : .balanced) {
+            case .speed: prioLabel = ".speed"
+            case .balanced: prioLabel = ".balanced"
+            case .quality: prioLabel = ".quality"
+            @unknown default: prioLabel = "unknown"
+            }
+            Front6sCalibrationLab.shared.exportComparisonSet(
+                rawJPEGData: rawData,
+                metadata: photo.metadata,
+                metrics: dbgMetrics,
+                faceMeteringEnabled: !experimentDisableFaceMetering,
+                qualityPrioritization: prioLabel
+            )
+        }
+
         // Single-pass calibrated processing; if processing or JPEG encode ever fails, keep the raw original!
         var finalData: Data = rawData
         var usedRawFallback = true
@@ -635,8 +662,8 @@ extension CameraController: AVCaptureMetadataOutputObjectsDelegate {
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection
     ) {
-        // Active on front camera only when user hasn't manually locked/placed focus point
-        guard currentPosition == .front, !isAEAFlocked, !hasManualFocusPoint else { return }
+        // Active on front camera only when enabled and user hasn't manually locked/placed focus point
+        guard currentPosition == .front, !experimentDisableFaceMetering, !isAEAFlocked, !hasManualFocusPoint else { return }
         let now = CACurrentMediaTime()
         guard now - lastFaceExposureUpdate > 0.45 else { return }
 
