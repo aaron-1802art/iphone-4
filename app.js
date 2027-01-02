@@ -92,7 +92,12 @@
   const FLASH_MODES = ["auto", "on", "off"];
   const HDR_MODES = ["auto", "on", "off"];
   const TIMER_MODES = [0, 3, 10];
-  const IOS9_FILTERS = ["None", "Mono", "Tonal", "Noir", "Fade", "Chrome", "Process", "Transfer", "Instant"];
+  const IOS9_FILTERS = ["None", "Golden", "Mono", "Tonal", "Noir", "Fade", "Chrome", "Process", "Transfer", "Instant"];
+  const STREAK_LEVELS = [
+    { label: "Streak Off", val: 0.0 },
+    { label: "Streak", val: 0.65 },
+    { label: "Streak+", val: 1.0 }
+  ];
 
   const state = {
     mode: "photo",          // "video" | "photo" | "square"
@@ -100,7 +105,8 @@
     hdrMode: "off",         // "auto" | "on" | "off" (default Off = pure authentic 6s curve)
     liveOn: false,          // Live Photos concentric rings indicator + capture pulse
     timerSec: 0,            // 0 | 3 | 10
-    filterIdx: 0,           // 0 = None (pure iPhone 6s)
+    filterIdx: 0,           // 0 = None (pure iPhone 6s), 1 = Golden (Pinterest_(5).mp4)
+    streakIdx: 1,           // 0 = Off, 1 = Soft natural old-iPhone lens streak (default ON), 2 = Strong
     filterOpen: false,
     subMenu: null,          // null | "flash" | "hdr" | "timer"
     gridVisible: true,      // ON by default matching iPhone 6s reference screen
@@ -269,6 +275,7 @@
       flashLook: getFlashLook(isCapture, autoFired),
       hdrAmount: hdrAmt,
       filterIdx: state.filterIdx,
+      streakAmount: STREAK_LEVELS[state.streakIdx].val,
       stabX: gyroActive && !state.sampleMode ? stabX : 0,
       stabY: gyroActive && !state.sampleMode ? stabY : 0,
       focusX: state.focusX,
@@ -458,9 +465,23 @@
     videoEl.srcObject = null;
   }
 
-  // Build Optional Classic iOS 9 Filter Strip
+  // Build Optional Classic iOS 9 Filter Strip + old-iPhone Light Streak toggle
+  let streakChipEl = null;
   function buildFilterStrip() {
     filterStrip.innerHTML = "";
+    streakChipEl = document.createElement("button");
+    streakChipEl.type = "button";
+    streakChipEl.className = "filter-chip streak-chip";
+    streakChipEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      haptic(6);
+      state.streakIdx = (state.streakIdx + 1) % STREAK_LEVELS.length;
+      syncUI();
+      renderNow();
+      showToast(STREAK_LEVELS[state.streakIdx].label);
+    });
+    filterStrip.appendChild(streakChipEl);
+
     IOS9_FILTERS.forEach((name, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -571,10 +592,14 @@
     timerBadge.hidden = state.timerSec <= 0;
     timerBadge.textContent = `${state.timerSec}s`;
 
-    // Filters
+    // Filters & Light Streak
     filterBtn.classList.toggle("is-on", state.filterIdx > 0 || state.filterOpen);
     filterStripWrap.hidden = isVideo || !state.filterOpen;
-    filterStrip.querySelectorAll(".filter-chip").forEach((el) => {
+    if (streakChipEl) {
+      streakChipEl.textContent = STREAK_LEVELS[state.streakIdx].label;
+      streakChipEl.classList.toggle("active", state.streakIdx > 0);
+    }
+    filterStrip.querySelectorAll(".filter-chip[data-idx]").forEach((el) => {
       el.classList.toggle("active", Number(el.dataset.idx) === state.filterIdx);
     });
 

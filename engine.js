@@ -126,7 +126,8 @@
     uniform float u_exposureEV;
     uniform float u_flashLook;     // 0.0 = natural 6s, 0.55 = live flash preview, 1.0 = full True Tone flash pop
     uniform float u_hdrAmount;     // 0.0 = classic 6s, 1.0 = subtle iOS 9 Auto-HDR
-    uniform float u_filterIdx;     // 0 = None (pure 6s), 1..8 = classic iOS 9 filters
+    uniform float u_filterIdx;     // 0 = None (pure 6s), 1 = Golden (Pinterest_(5)), 2..9 = classic iOS 9 filters
+    uniform float u_streakAmount;  // 0.0 = off, 0.65 = soft old-iPhone lens streak, 1.0 = stronger
     uniform vec2 u_stabOffset;
     uniform vec2 u_focusPoint;
     uniform float u_focusStrength;
@@ -174,41 +175,59 @@
       return mix(c, s, mix(0.24, 0.14, hdr));
     }
 
-    // Classic iOS 9 built-in filters (default 0 = None = untouched pure iPhone 6s)
+    // Classic iOS 9 filters + Golden dusk (1 = matched to Pinterest_(5).mp4)
     vec3 applyClassicFilter(vec3 col, float idx) {
       if (idx < 0.5) return col;
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       if (idx < 1.5) {
-        // 1: Mono
-        return vec3(l);
+        // 1: Golden (Pinterest_(5).mp4 — dreamy muted golden-olive dusk, dusty mauve shadows, butter-warm highlights)
+        vec3 g = col * 0.80;
+        g = g / (g + vec3(0.42)) * 1.16;
+        g = clamp(g, 0.0, 0.88);
+        float gL = dot(g, vec3(0.2126, 0.7152, 0.0722));
+        g = mix(vec3(gL), g, 0.88);
+        float gSw = 1.0 - smoothstep(0.05, 0.42, gL);
+        float gHw = smoothstep(0.50, 0.88, gL);
+        float gMw = clamp(1.0 - gSw - gHw, 0.0, 1.0);
+        vec3 gShad = vec3(1.16, 1.00, 0.64);
+        vec3 gMid  = vec3(1.10, 0.99, 0.76);
+        vec3 gHigh = vec3(1.18, 1.02, 0.70);
+        g *= mix(vec3(1.0), gShad * gSw + gMid * gMw + gHigh * gHw, 0.76);
+        float gMauve = clamp((g.b - g.g) * 2.2 + (g.r - g.g) * 0.6, 0.0, 1.0);
+        g = mix(g, g * vec3(1.06, 0.94, 1.12), gMauve * 0.45);
+        vec3 gFloor = vec3(0.095, 0.082, 0.052);
+        return clamp(gFloor + g * (1.0 - gFloor * 0.88), 0.0, 1.0);
       } else if (idx < 2.5) {
-        // 2: Tonal
+        // 2: Mono
+        return vec3(l);
+      } else if (idx < 3.5) {
+        // 3: Tonal
         float t = clamp((l - 0.5) * 1.12 + 0.5, 0.0, 1.0);
         return vec3(mix(t, smoothstep(0.0, 1.0, t), 0.35));
-      } else if (idx < 3.5) {
-        // 3: Noir
+      } else if (idx < 4.5) {
+        // 4: Noir
         float n = clamp((l - 0.46) * 1.42 + 0.44, 0.0, 1.0);
         return vec3(smoothstep(0.0, 1.0, n));
-      } else if (idx < 4.5) {
-        // 4: Fade
+      } else if (idx < 5.5) {
+        // 5: Fade
         vec3 f = mix(vec3(l), col, 0.68);
         return f * 0.84 + vec3(0.11, 0.105, 0.10);
-      } else if (idx < 5.5) {
-        // 5: Chrome
+      } else if (idx < 6.5) {
+        // 6: Chrome
         vec3 c = smoothstep(0.0, 1.0, clamp(col * 1.05 - 0.02, 0.0, 1.0));
         return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.16);
-      } else if (idx < 6.5) {
-        // 6: Process (cool mint shadows, warm highlights)
+      } else if (idx < 7.5) {
+        // 7: Process
         vec3 p = mix(col, smoothstep(0.0, 1.0, col), 0.25);
         p *= mix(vec3(0.92, 1.04, 1.06), vec3(1.07, 1.01, 0.90), smoothstep(0.15, 0.85, l));
         return p;
-      } else if (idx < 7.5) {
-        // 7: Transfer (warm golden nostalgic film)
+      } else if (idx < 8.5) {
+        // 8: Transfer
         vec3 w = mix(vec3(l), col, 0.90);
         w *= vec3(1.08, 1.01, 0.85);
         return w * 0.92 + vec3(0.04, 0.025, 0.015);
       } else {
-        // 8: Instant (vintage muted warm sepia-cyan fade)
+        // 9: Instant
         vec3 ins = mix(vec3(l), col, 0.74);
         ins *= mix(vec3(0.96, 1.00, 1.05), vec3(1.09, 1.00, 0.86), smoothstep(0.12, 0.86, l));
         return ins * 0.86 + vec3(0.06, 0.055, 0.05);
@@ -275,11 +294,49 @@
       }
 
       // 3. Soft dreamy specular bloom (glossy skin sheen, lips, white tees, ceiling bulbs)
+      float isGolden = (u_filterIdx > 0.5 && u_filterIdx < 1.5) ? 1.0 : 0.0;
       vec3 tightBloom = texture(u_bloomTex, v_uv).rgb;
       vec3 wideBloom = texture(u_wideBloomTex, v_uv).rgb;
-      float bloomGain = mix(0.16, 0.26, lowLight) + u_flashLook * 0.14;
-      col += tightBloom * vec3(1.05, 1.00, 0.94) * bloomGain;
-      col += wideBloom  * vec3(1.04, 0.99, 0.92) * (bloomGain * 0.78);
+      float bloomGain = mix(0.16, 0.26, lowLight) + u_flashLook * 0.14 + isGolden * 0.16;
+      vec3 bloomTint = mix(vec3(1.05, 1.00, 0.94), vec3(1.12, 1.01, 0.80), isGolden);
+      col += tightBloom * bloomTint * bloomGain;
+      col += wideBloom  * bloomTint * (bloomGain * 0.80);
+
+      // 3b. Natural old-iPhone pocket-lens light streak (diagonal soft flare on bright lights/bulbs only!)
+      // Samples smooth 1/4-res bloom buffer so walls/text/faces stay clean with ZERO harsh full-screen bars.
+      if (u_streakAmount > 0.01) {
+        vec2 dirMain = normalize(vec2(1.0, -0.14));
+        vec2 dirCross = vec2(dirMain.y, -dirMain.x);
+        vec3 streakMain = vec3(0.0);
+        vec3 streakCross = vec3(0.0);
+        float wMain = 0.0;
+        float wCross = 0.0;
+        for (int i = -10; i <= 10; i++) {
+          float fi = float(i);
+          vec2 suv = clamp(v_uv + dirMain * (fi * 0.022), 0.0, 1.0);
+          vec3 s = texture(u_bloomTex, suv).rgb;
+          float lumS = dot(s, vec3(0.2126, 0.7152, 0.0722));
+          float gate = smoothstep(0.22, 0.85, lumS);
+          float w = exp(-abs(fi) * 0.28);
+          streakMain += s * gate * w;
+          wMain += w;
+        }
+        for (int j = -6; j <= 6; j++) {
+          float fj = float(j);
+          vec2 cuv = clamp(v_uv + dirCross * (fj * 0.019), 0.0, 1.0);
+          vec3 sc = texture(u_bloomTex, cuv).rgb;
+          float lumC = dot(sc, vec3(0.2126, 0.7152, 0.0722));
+          float gateC = smoothstep(0.45, 1.15, lumC);
+          float wc = exp(-abs(fj) * 0.38);
+          streakCross += sc * gateC * wc;
+          wCross += wc;
+        }
+        streakMain /= max(wMain * 0.36, 0.001);
+        streakCross /= max(wCross * 0.45, 0.001);
+        vec3 mainTint = mix(vec3(1.06, 0.99, 0.88), vec3(1.14, 1.00, 0.74), isGolden);
+        vec3 crossTint = mix(vec3(0.98, 0.95, 1.04), vec3(1.06, 0.98, 0.84), isGolden);
+        col += (streakMain * mainTint * 0.24 + streakCross * crossTint * 0.11) * u_streakAmount;
+      }
 
       // 4. Classic 2015 iPhone 6s S-curve with creamy highlights & optional Auto-HDR cushion
       col = iSight6sCurve(col * mix(1.03, 1.07, u_flashLook * 0.6), u_hdrAmount);
@@ -442,7 +499,7 @@
       this.uComp = this._cache(this.compProg, [
         "u_tex", "u_bloomTex", "u_wideBloomTex", "u_sceneTex",
         "u_texSize", "u_outSize", "u_time", "u_mirror", "u_zoom", "u_flipY",
-        "u_exposureEV", "u_flashLook", "u_hdrAmount", "u_filterIdx",
+        "u_exposureEV", "u_flashLook", "u_hdrAmount", "u_filterIdx", "u_streakAmount",
         "u_stabOffset", "u_focusPoint", "u_focusStrength"
       ]);
 
@@ -531,6 +588,7 @@
         flashLook = 0.0,
         hdrAmount = 0.0,
         filterIdx = 0,
+        streakAmount = 0.65,
         stabX = 0,
         stabY = 0,
         focusX = 0.5,
@@ -625,6 +683,7 @@
       gl.uniform1f(this.uComp.u_flashLook, flashLook);
       gl.uniform1f(this.uComp.u_hdrAmount, hdrAmount);
       gl.uniform1f(this.uComp.u_filterIdx, filterIdx);
+      gl.uniform1f(this.uComp.u_streakAmount, streakAmount);
       gl.uniform2f(this.uComp.u_stabOffset, stabX, stabY);
       gl.uniform2f(this.uComp.u_focusPoint, focusX, focusY);
       gl.uniform1f(this.uComp.u_focusStrength, focusStrength);
