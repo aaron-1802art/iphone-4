@@ -1,35 +1,58 @@
-/* AM Cam — Unified Multi-Camera Controller
- * Atomic camera switching (W170, GRD R, FXN R, OFM R, iPhone 5c) -> real-time WebGL2 DSP
- * -> .5 / 1x / 2x zoom steps -> WB XY Pad -> exact live/still/video parity.
- * All cameras & video recording 100% free and unlocked. Preserves background music (audio: false, no Web Audio API).
+/* iPhone 6s Camera (iOS 9–12 UI/UX + Authentic 12MP f/2.2 & True Tone Flash Engine)
+ * Real getUserMedia() camera only. Video-only by default (preserves Spotify/Apple Music).
+ * Mic is opt-in inside VIDEO mode only. 100% free & unlocked.
  */
 (() => {
   "use strict";
 
-  const { SignatureCameraEngine } = window.Camera01Engine;
-  const { CAMERAS, RATIOS, WB_ORBS, LENS_ORBS, FOCAL_STEPS, ZOOM_STEPS, getCameraById } = window.AMCamRegistry;
+  const { IPhone6sCameraEngine } = window.IPhone6sEngine;
 
   // DOM References
   const stage = document.getElementById("stage");
+  const topIconsRow = document.getElementById("topIconsRow");
+  const topSubRow = document.getElementById("topSubRow");
+  const topSubIcon = document.getElementById("topSubIcon");
+  const topSubOptions = document.getElementById("topSubOptions");
+  const videoTopRow = document.getElementById("videoTopRow");
+
+  const flashBtn = document.getElementById("flashBtn");
+  const flashSlash = document.getElementById("flashSlash");
+  const flashSlashFg = document.getElementById("flashSlashFg");
+  const videoFlashBtn = document.getElementById("videoFlashBtn");
+  const vFlashSlash = document.getElementById("vFlashSlash");
+  const vFlashSlashFg = document.getElementById("vFlashSlashFg");
+  const hdrBtn = document.getElementById("hdrBtn");
+  const hdrLabel = document.getElementById("hdrLabel");
+  const liveBtn = document.getElementById("liveBtn");
+  const timerBtn = document.getElementById("timerBtn");
+  const timerBadge = document.getElementById("timerBadge");
+  const filterBtn = document.getElementById("filterBtn");
+  const micBtn = document.getElementById("micBtn");
+  const micSlash = document.getElementById("micSlash");
+  const micSlashFg = document.getElementById("micSlashFg");
+
+  const recDot = document.getElementById("recDot");
+  const timerText = document.getElementById("timerText");
+
   const vfRegion = document.getElementById("vfRegion");
   const viewfinder = document.getElementById("viewfinder");
-  const focalReadout = document.getElementById("focalReadout");
-  const activeCamChip = document.getElementById("activeCamChip");
-  const modeSeg = document.getElementById("modeSeg");
-  const modeSegPhoto = document.getElementById("modeSegPhoto");
-  const modeSegVideo = document.getElementById("modeSegVideo");
   const videoEl = document.getElementById("cameraVideo");
   const sampleImg = document.getElementById("sampleImg");
   const sensorCanvas = document.getElementById("sensorCanvas");
   const ruleGrid = document.getElementById("ruleGrid");
-  const zoomPillBar = document.getElementById("zoomPillBar");
-  const zoomStepBtns = Array.from(document.querySelectorAll(".zoom-step-btn"));
-  const doubleBadge = document.getElementById("doubleBadge");
-  const sampleBadge = document.getElementById("sampleBadge");
+
+  const liveBadge = document.getElementById("liveBadge");
   const aeafLockPill = document.getElementById("aeafLockPill");
-  const zoomBadge = document.getElementById("zoomBadge");
-  const timerWrap = document.getElementById("timerWrap");
-  const timerText = document.getElementById("timerText");
+  const hdrActivePill = document.getElementById("hdrActivePill");
+  const flashLookPill = document.getElementById("flashLookPill");
+  const sampleBadge = document.getElementById("sampleBadge");
+
+  const zoomSliderWrap = document.getElementById("zoomSliderWrap");
+  const zoomFill = document.getElementById("zoomFill");
+  const zoomThumb = document.getElementById("zoomThumb");
+  const filterStripWrap = document.getElementById("filterStripWrap");
+  const filterStrip = document.getElementById("filterStrip");
+
   const timerCountdown = document.getElementById("timerCountdown");
   const shutterBlink = document.getElementById("shutterBlink");
   const screenFlash = document.getElementById("screenFlash");
@@ -38,79 +61,22 @@
   const cameraSampleBtn = document.getElementById("cameraSampleBtn");
   const cameraRetryBtn = document.getElementById("cameraRetryBtn");
 
-  // Focus & Spot-EV
+  // Focus & Vertical Sun EV
   const focusControl = document.getElementById("focusControl");
   const expLineTop = document.getElementById("expLineTop");
   const expLineBottom = document.getElementById("expLineBottom");
   const exposureSun = document.getElementById("exposureSun");
   const exposureReadout = document.getElementById("exposureReadout");
 
-  // Parameter Bar & Secondary Strips
-  const moreMenuBtn = document.getElementById("moreMenuBtn");
-  const profileSheetBtn = document.getElementById("profileSheetBtn");
-  const profileSlash = document.getElementById("profileSlash");
-  const wbPadToggleBtn = document.getElementById("wbPadToggleBtn");
-  const focalBtn = document.getElementById("focalBtn");
-  const evPillBtn = document.getElementById("evPillBtn");
-  const evPillText = document.getElementById("evPillText");
-  const wbOrbsToggleBtn = document.getElementById("wbOrbsToggleBtn");
-  const orbMiniPreview = document.getElementById("orbMiniPreview");
-
-  const stripTools = document.getElementById("stripTools");
-  const stripWBPad = document.getElementById("stripWBPad");
-  const stripWBOrbs = document.getElementById("stripWBOrbs");
-  const wbOrbsRow = document.getElementById("wbOrbsRow");
-
-  // Tool Buttons
-  const importPhotoBtn = document.getElementById("importPhotoBtn");
-  const importFileInput = document.getElementById("importFileInput");
-  const doubleExpBtn = document.getElementById("doubleExpBtn");
-  const timerBtn = document.getElementById("timerBtn");
-  const timerBadge = document.getElementById("timerBadge");
-  const flashBtn = document.getElementById("flashBtn");
-  const flashSlash = document.getElementById("flashSlash");
-  const switchBtn = document.getElementById("switchBtn");
-
-  // WB XY Pad
-  const wbReadout = document.getElementById("wbReadout");
-  const wbXYPad = document.getElementById("wbXYPad");
-  const wbKnob = document.getElementById("wbKnob");
-  const wbAutoBtn = document.getElementById("wbAutoBtn");
-  const wbDaylightBtn = document.getElementById("wbDaylightBtn");
-  const wbTungstenBtn = document.getElementById("wbTungstenBtn");
-
-  // Bottom Shutter Dock
+  // Bottom Deck
+  const modeTrack = document.getElementById("modeTrack");
+  const modeBtns = Array.from(document.querySelectorAll(".mode-btn"));
   const thumbBtn = document.getElementById("thumbBtn");
   const thumbImg = document.getElementById("thumbImg");
   const shutterBtn = document.getElementById("shutterBtn");
-  const camDrawerBtn = document.getElementById("camDrawerBtn");
-  const activeCamIcon = document.getElementById("activeCamIcon");
-  const dockCollapseBtn = document.getElementById("dockCollapseBtn");
+  const switchBtn = document.getElementById("switchBtn");
 
-  // Sheets & Camera Drawer
-  const sheetBackdrop = document.getElementById("sheetBackdrop");
-  const profileSheet = document.getElementById("profileSheet");
-  const fxnCards = Array.from(document.querySelectorAll(".fxn-card"));
-  const fxnDesc = document.getElementById("fxnDesc");
-  const ratioCards = Array.from(document.querySelectorAll(".ratio-card"));
-
-  const cameraDrawer = document.getElementById("cameraDrawer");
-  const amStudioBanner = document.getElementById("amStudioBanner");
-  const proStatusText = document.getElementById("proStatusText");
-  const proStatusPill = document.getElementById("proStatusPill");
-  const sampleModeBtn = document.getElementById("sampleModeBtn");
-  const sampleBtnLabel = document.getElementById("sampleBtnLabel");
-  const drawerResetBtn = document.getElementById("drawerResetBtn");
-  const camRow1 = document.getElementById("camRow1");
-  const lensOrbsGroup = document.getElementById("lensOrbsGroup");
-  const frameBorderBtn = document.getElementById("frameBorderBtn");
-  const rgbSplitBtn = document.getElementById("rgbSplitBtn");
-  const drawerDismissBtn = document.getElementById("drawerDismissBtn");
-  const smearControlRow = document.getElementById("smearControlRow");
-  const smearSlider = document.getElementById("smearSlider");
-  const smearValue = document.getElementById("smearValue");
-
-  // Photo Viewer Modal
+  // Photos Viewer
   const previewModal = document.getElementById("previewModal");
   const previewImg = document.getElementById("previewImg");
   const previewVideo = document.getElementById("previewVideo");
@@ -122,44 +88,40 @@
   const closePreviewBtn = document.getElementById("closePreviewBtn");
   const saveToast = document.getElementById("saveToast");
 
-  // Atomic App State
+  const MODES = ["video", "photo", "square"];
+  const FLASH_MODES = ["auto", "on", "off"];
+  const HDR_MODES = ["auto", "on", "off"];
+  const TIMER_MODES = [0, 3, 10];
+  const IOS9_FILTERS = ["None", "Mono", "Tonal", "Noir", "Fade", "Chrome", "Process", "Transfer", "Instant"];
+
   const state = {
-    camId: "w170",
-    captureMode: "photo", // "photo" | "video" (both 100% unlocked & free)
-    ratioKey: "4:3",
-    focalIdx: 1,
-    evStep: 0,            // -8..+6 UI readout (* 0.14 EV)
-    spotEV: 0.0,          // -2..+2 tap-to-focus spot EV
-    fxnProfile: 1,        // 1 = FXN 2, 0 = FXN
-    wbTemp: 5500,         // 2500..9500K
-    wbTint: 0,            // -10..+10
-    smearAmount: 0.65,    // 0.0..1.0 W170-only point-source smear intensity
-    wbMode: "auto",       // "auto" | "daylight" | "tungsten" | "manual"
-    activeOrbIdx: 0,
-    lensOrb: 0,           // 0..4
-    frameBorder: false,
-    rgbSplit: false,
-    gridVisible: true,
-    stripMode: "tools",   // "tools" | "wb-pad" | "wb-orbs"
-    stripCollapsed: false,
-    sampleMode: false,
-    flashIdx: 0,          // 0=auto, 1=on, 2=off
-    timerIdx: 0,          // 0=off, 1=3s, 2=10s
-    doubleExpOn: false,
-    doubleShotCanvas: null,
+    mode: "photo",          // "video" | "photo" | "square"
+    flashMode: "auto",      // "auto" | "on" | "off" (defaults Auto, tap to switch On for instant 6s + Flash!)
+    hdrMode: "off",         // "auto" | "on" | "off" (default Off = pure authentic 6s curve)
+    liveOn: false,          // Live Photos concentric rings indicator + capture pulse
+    timerSec: 0,            // 0 | 3 | 10
+    filterIdx: 0,           // 0 = None (pure iPhone 6s)
+    filterOpen: false,
+    subMenu: null,          // null | "flash" | "hdr" | "timer"
+    gridVisible: true,      // ON by default matching iPhone 6s reference screen
+    micEnabled: false,      // Opt-in inside VIDEO mode only (preserves background music!)
     facingMode: "environment",
-    zoomFactor: 1.0,      // requested logical zoom (0.5, 1.0, 2.0, or pinch 0.5..2.5)
-    hwZoomApplied: 1.0,   // actual hardware track zoom currently applied
+    sampleMode: false,
+    zoomFactor: 1.0,        // 1.0..5.0
+    hwZoomApplied: 1.0,
     hardwareZoom: false,
     minZoom: 1.0,
-    maxZoom: 2.5,
+    maxZoom: 5.0,
     focusX: 0.5,
     focusY: 0.5,
     focusStrength: 0.0,
     targetFocusStrength: 0.0,
+    spotEV: 0.0,            // -2..+2 EV
+    aeafLocked: false,
     isRecording: false,
     isCapturing: false,
     stream: null,
+    audioStream: null,
     fxStream: null,
     initInFlight: null,
     mediaRecorder: null,
@@ -168,41 +130,21 @@
     timerInterval: null
   };
 
-  // Restore last selected camera safely
-  try {
-    const savedCam = localStorage.getItem("amcam_v12_cam_id") || localStorage.getItem("amcam_v7_cam_id");
-    const c = getCameraById(savedCam || "w170");
-    state.camId = c.id;
-    state.ratioKey = c.defaultRatio;
-    state.wbTemp = c.defaultWB.temp;
-    state.wbTint = c.defaultWB.tint;
-    state.evStep = c.defaultEV;
-    const fIdx = FOCAL_STEPS.indexOf(c.defaultFocal);
-    if (fIdx >= 0) state.focalIdx = fIdx;
-  } catch { /* ignore */ }
-
-  const flashModes = ["auto", "on", "off"];
-  const timerOptions = [0, 3, 10];
-  const evStepsCycle = [-8, -6, -4, -2, 0, 2, 4, 6];
-
-  // WebGL2 Engines (preview + dedicated offscreen photo capture engine for exact parity)
-  const previewEngine = new SignatureCameraEngine(sensorCanvas);
+  // WebGL2 Engines (preview + dedicated offscreen photo capture engine for 100% parity)
+  const previewEngine = new IPhone6sCameraEngine(sensorCanvas);
   let offscreenPhotoCanvas = null;
   let photoEngine = null;
   let rafId = null;
   let toastTimeout = null;
-  let zoomTimeout = null;
+  let zoomHideTimeout = null;
   let timerCountdownId = null;
   let isCountingDown = false;
   let focusDimTimeout = null;
   let focusHideTimeout = null;
   let focusActive = false;
-  let activeSheet = null;
-  let camTileEls = [];
-  let lensOrbEls = [];
-  let wbOrbEls = [];
+  let longPressTimer = null;
 
-  // Gallery State (IndexedDB)
+  // Persistent Gallery (IndexedDB)
   const DB_NAME = "camera01_gallery_db";
   const STORE_NAME = "media";
   let dbPromise = null;
@@ -214,14 +156,14 @@
   let carouselCardEls = [];
   let carouselDragMoved = 0;
 
-  // Device gyro micro-stabilization
+  // Subtle gyro micro-stabilization
   let stabX = 0, stabY = 0, targetStabX = 0, targetStabY = 0, gyroActive = false;
   window.addEventListener("devicemotion", (e) => {
     const rr = e.rotationRate;
     if (!rr || (rr.alpha === null && rr.beta === null)) return;
     gyroActive = true;
-    targetStabX = Math.max(-0.015, Math.min(0.015, targetStabX * 0.86 - (rr.alpha || 0) * 0.00016));
-    targetStabY = Math.max(-0.015, Math.min(0.015, targetStabY * 0.86 - (rr.beta || 0) * 0.00016));
+    targetStabX = Math.max(-0.012, Math.min(0.012, targetStabX * 0.86 - (rr.alpha || 0) * 0.00014));
+    targetStabY = Math.max(-0.012, Math.min(0.012, targetStabY * 0.86 - (rr.beta || 0) * 0.00014));
   }, { passive: true });
 
   function haptic(ms = 8) {
@@ -232,7 +174,7 @@
     saveToast.textContent = msg;
     saveToast.classList.add("visible");
     clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(() => saveToast.classList.remove("visible"), 1900);
+    toastTimeout = setTimeout(() => saveToast.classList.remove("visible"), 1600);
   }
 
   function stopTracks(stream) {
@@ -240,41 +182,35 @@
     stream.getTracks().forEach((t) => { try { t.stop(); } catch { /* noop */ } });
   }
 
-  function getActiveCamera() {
-    return getCameraById(state.camId);
-  }
-
-  function getCurrentEV() {
-    return state.evStep * 0.14 + state.spotEV;
-  }
-
-  function getRatioAspect() {
-    const r = RATIOS[state.ratioKey];
-    return r ? r.aspect : 3 / 4;
+  function getTargetAspect() {
+    if (state.mode === "square") return 1.0;
+    if (state.mode === "video") {
+      const r = vfRegion.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r.width / r.height : 9 / 16;
+    }
+    return 3 / 4; // Classic iPhone 6s 4:3 portrait photo aspect
   }
 
   function ensurePhotoEngine() {
     if (!offscreenPhotoCanvas) offscreenPhotoCanvas = document.createElement("canvas");
-    if (!photoEngine || !photoEngine.supported) photoEngine = new SignatureCameraEngine(offscreenPhotoCanvas);
+    if (!photoEngine || !photoEngine.supported) photoEngine = new IPhone6sCameraEngine(offscreenPhotoCanvas);
     return photoEngine;
   }
 
-  // Compute exact shader zoom crop (identical across preview, still capture & video recording!)
   function getShaderZoom() {
     if (state.sampleMode || !state.hardwareZoom) {
-      return Math.max(1.0, Math.min(2.5, state.zoomFactor));
+      return Math.max(1.0, Math.min(5.0, state.zoomFactor));
     }
-    const desired = Math.max(state.minZoom, Math.min(2.5, state.zoomFactor));
-    const applied = Math.max(0.5, state.hwZoomApplied || 1.0);
-    return Math.max(1.0, Math.min(2.5, desired / applied));
+    const applied = Math.max(1.0, state.hwZoomApplied || 1.0);
+    return Math.max(1.0, Math.min(5.0, state.zoomFactor / applied));
   }
 
-  function applyHardwareZoomIfPossible(targetZoom) {
-    const clampedLogical = Math.max(0.5, Math.min(2.5, targetZoom));
-    state.zoomFactor = clampedLogical;
+  function applyZoom(targetZoom) {
+    const z = Math.max(1.0, Math.min(5.0, targetZoom));
+    state.zoomFactor = z;
     const track = state.stream && state.stream.getVideoTracks()[0];
     if (!state.sampleMode && state.hardwareZoom && track && track.applyConstraints) {
-      const hwTarget = Math.max(state.minZoom, Math.min(state.maxZoom, clampedLogical));
+      const hwTarget = Math.max(state.minZoom, Math.min(state.maxZoom, z));
       state.hwZoomApplied = hwTarget;
       track.applyConstraints({ advanced: [{ zoom: hwTarget }] }).catch(() => {
         state.hwZoomApplied = 1.0;
@@ -282,93 +218,12 @@
     } else {
       state.hwZoomApplied = 1.0;
     }
-  }
-
-  function setZoomStep(stepVal, fromUser = true) {
-    const z = Math.max(0.5, Math.min(2.5, Number(stepVal) || 1.0));
-    applyHardwareZoomIfPossible(z);
-    updateZoomReadout();
-    renderNow();
-    if (fromUser && z < 0.9 && (!state.hardwareZoom || state.minZoom > 0.85)) {
-      showToast(".5x wide (max sensor FOV)");
-    }
-  }
-
-  function updateZoomReadout() {
-    const baseMm = getActiveCamera().id === "iphone-5c" ? 26 : 24;
-    const shownFactor = state.zoomFactor < 0.9 && (!state.hardwareZoom || state.minZoom > 0.85)
-      ? 1.0
-      : state.zoomFactor;
-    const mm = Math.round(baseMm * shownFactor);
-    focalReadout.textContent = `${mm}mm`;
-    focalBtn.textContent = String(mm);
-
-    // Highlight closest quick zoom step (.5 / 1x / 2)
-    let closest = ZOOM_STEPS[1].value;
-    let bestDist = Infinity;
-    ZOOM_STEPS.forEach((s) => {
-      const d = Math.abs(state.zoomFactor - s.value);
-      if (d < bestDist) { bestDist = d; closest = s.value; }
-    });
-    zoomStepBtns.forEach((btn) => {
-      btn.classList.toggle("active", Math.abs(Number(btn.dataset.zoom) - closest) < 0.01);
-    });
-  }
-
-  // Dynamic viewport-accurate viewfinder sizing (never clips or overlaps on any phone!)
-  function layoutViewfinder() {
-    const rect = vfRegion.getBoundingClientRect();
-    const availW = Math.max(180, rect.width - 32);
-    const availH = Math.max(160, rect.height - 34);
-    const targetAspect = getRatioAspect();
-
-    let w = availW;
-    let h = w / targetAspect;
-    if (h > availH) {
-      h = availH;
-      w = h * targetAspect;
-    }
-    viewfinder.style.width = `${Math.round(w)}px`;
-    viewfinder.style.height = `${Math.round(h)}px`;
-    updateZoomReadout();
-  }
-
-  // SINGLE source of truth for preview, offscreen photo capture, AND video recording uniforms!
-  function getRenderOpts(timeSec) {
-    const cam = getActiveCamera();
-    return {
-      time: timeSec,
-      mirror: !state.sampleMode && state.facingMode === "user",
-      zoom: getShaderZoom(),
-      exposureEV: getCurrentEV(),
-      camIdx: cam.camIdx,
-      smearAmount: cam.supportsSmear ? state.smearAmount : 0.0,
-      fxnProfile: cam.supportsFXN ? state.fxnProfile : 0,
-      wbTemp: state.wbTemp,
-      wbTint: state.wbTint,
-      lensOrb: state.lensOrb,
-      frameBorder: state.frameBorder,
-      rgbSplit: state.rgbSplit,
-      stabX: gyroActive && !state.sampleMode ? stabX : 0,
-      stabY: gyroActive && !state.sampleMode ? stabY : 0,
-      focusX: state.focusX,
-      focusY: 1.0 - state.focusY,
-      focusStrength: state.focusStrength
-    };
-  }
-
-  function renderNow() {
-    if (!previewEngine.supported) return;
-    const src = getLiveSource();
-    if (!src) return;
-    const rect = viewfinder.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    let outW = Math.max(320, Math.min(1080, Math.round(rect.width * dpr)));
-    let outH = Math.max(320, Math.round(outW / getRatioAspect()));
-    outW -= outW % 2;
-    outH -= outH % 2;
-    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(performance.now() * 0.001));
+    const pct = ((z - 1.0) / 4.0) * 100;
+    zoomFill.style.width = `${pct.toFixed(1)}%`;
+    zoomThumb.style.left = `${pct.toFixed(1)}%`;
+    zoomSliderWrap.classList.add("visible");
+    clearTimeout(zoomHideTimeout);
+    zoomHideTimeout = setTimeout(() => zoomSliderWrap.classList.remove("visible"), 1400);
   }
 
   function getLiveSource() {
@@ -379,6 +234,82 @@
       return { el: videoEl, w: videoEl.videoWidth, h: videoEl.videoHeight };
     }
     return null;
+  }
+
+  function getFlashLook(isCapture = false, autoFired = false) {
+    if (state.mode === "video") return 0.0;
+    if (state.flashMode === "on") return isCapture ? 1.0 : 0.60;
+    if (state.flashMode === "auto" && autoFired) return 1.0;
+    return 0.0;
+  }
+
+  function getRenderOpts(timeSec, isCapture = false, autoFired = false) {
+    const hdrAmt = state.hdrMode === "on" ? 1.0 : (state.hdrMode === "auto" ? 0.52 : 0.0);
+    return {
+      time: timeSec,
+      mirror: !state.sampleMode && state.facingMode === "user",
+      zoom: getShaderZoom(),
+      exposureEV: state.spotEV,
+      flashLook: getFlashLook(isCapture, autoFired),
+      hdrAmount: hdrAmt,
+      filterIdx: state.filterIdx,
+      stabX: gyroActive && !state.sampleMode ? stabX : 0,
+      stabY: gyroActive && !state.sampleMode ? stabY : 0,
+      focusX: state.focusX,
+      focusY: 1.0 - state.focusY,
+      focusStrength: state.focusStrength
+    };
+  }
+
+  function layoutViewfinder() {
+    const shellW = stage.getBoundingClientRect().width;
+    const regionRect = vfRegion.getBoundingClientRect();
+    const availW = Math.max(200, shellW);
+    const availH = Math.max(200, regionRect.height);
+
+    if (state.mode === "video") {
+      viewfinder.style.width = `${Math.round(availW)}px`;
+      viewfinder.style.height = `${Math.round(stage.getBoundingClientRect().height)}px`;
+    } else if (state.mode === "square") {
+      const side = Math.min(availW, availH);
+      viewfinder.style.width = `${Math.round(side)}px`;
+      viewfinder.style.height = `${Math.round(side)}px`;
+    } else {
+      // Classic 4:3 iPhone 6s photo frame
+      let w = availW;
+      let h = w * (4 / 3);
+      if (h > availH) {
+        h = availH;
+        w = h * (3 / 4);
+      }
+      viewfinder.style.width = `${Math.round(w)}px`;
+      viewfinder.style.height = `${Math.round(h)}px`;
+    }
+    centerModeRail();
+  }
+
+  function centerModeRail() {
+    const activeBtn = modeBtns.find((b) => b.dataset.mode === state.mode);
+    if (!activeBtn) return;
+    const railW = modeTrack.parentElement.getBoundingClientRect().width;
+    const btnCenter = activeBtn.offsetLeft + activeBtn.offsetWidth / 2;
+    const trackW = modeTrack.scrollWidth;
+    const offset = (railW / 2) - btnCenter - (railW - trackW) / 2;
+    modeTrack.style.transform = `translateX(${offset.toFixed(1)}px)`;
+  }
+
+  function renderNow() {
+    if (!previewEngine.supported) return;
+    const src = getLiveSource();
+    if (!src) return;
+    const rect = viewfinder.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let outW = Math.max(320, Math.min(1080, Math.round(rect.width * dpr)));
+    let outH = Math.max(320, Math.min(1920, Math.round(rect.height * dpr)));
+    outW -= outW % 2;
+    outH -= outH % 2;
+    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(performance.now() * 0.001, false, false));
   }
 
   function renderLoop(ts) {
@@ -398,23 +329,23 @@
     const rect = viewfinder.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let outW = Math.max(320, Math.min(1080, Math.round(rect.width * dpr)));
-    let outH = Math.max(320, Math.round(outW / getRatioAspect()));
+    let outH = Math.max(320, Math.min(1920, Math.round(rect.height * dpr)));
     outW -= outW % 2;
     outH -= outH % 2;
 
-    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(ts * 0.001));
+    previewEngine.render(src.el, src.w, src.h, outW, outH, getRenderOpts(ts * 0.001, false, false));
   }
 
   function startRenderLoop() {
     if (!rafId) rafId = requestAnimationFrame(renderLoop);
   }
 
-  // Real Device Camera Initialization (video-only, no Web Audio API — preserves Spotify / Apple Music)
+  // Real Device Camera Initialization (video-only by default — preserves background Spotify / Apple Music)
   async function initCamera() {
     if (state.initInFlight) return state.initInFlight;
     state.initInFlight = (async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        cameraStatusMsg.textContent = "Camera unavailable — try Sample preview.";
+        cameraStatusMsg.textContent = "Camera unavailable — tap Sample to preview.";
         cameraStatus.hidden = false;
         return;
       }
@@ -438,14 +369,13 @@
           const caps = track.getCapabilities ? track.getCapabilities() : {};
           state.hardwareZoom = Boolean(caps && caps.zoom);
           state.minZoom = caps && caps.zoom && typeof caps.zoom.min === "number" ? caps.zoom.min : 1.0;
-          state.maxZoom = caps && caps.zoom && typeof caps.zoom.max === "number" ? Math.min(caps.zoom.max, 4.0) : 2.5;
-          applyHardwareZoomIfPossible(state.zoomFactor);
+          state.maxZoom = caps && caps.zoom && typeof caps.zoom.max === "number" ? Math.min(caps.zoom.max, 5.0) : 5.0;
         }
         sensorCanvas.hidden = !previewEngine.supported;
         cameraStatus.hidden = true;
         startRenderLoop();
       } catch {
-        cameraStatusMsg.textContent = "Camera access denied or missing.";
+        cameraStatusMsg.textContent = "Camera access denied or unavailable.";
         cameraStatus.hidden = false;
         startRenderLoop();
       } finally {
@@ -459,260 +389,173 @@
     if (state.isRecording) stopRecording();
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     stopTracks(state.stream);
-    state.stream = null;
+    stopTracks(state.audioStream);
     stopTracks(state.fxStream);
+    state.stream = null;
+    state.audioStream = null;
     state.fxStream = null;
     videoEl.srcObject = null;
   }
 
-  // Build 5-Camera Row & Orbs from AMCamRegistry
-  function buildCameraDrawer() {
-    camRow1.innerHTML = "";
-    camTileEls = [];
-
-    CAMERAS.forEach((cam) => {
+  // Build Optional Classic iOS 9 Filter Strip
+  function buildFilterStrip() {
+    filterStrip.innerHTML = "";
+    IOS9_FILTERS.forEach((name, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "cam-drawer-tile";
-      btn.dataset.camId = cam.id;
-      btn.innerHTML = `
-        <span class="cam-drawer-img"><img src="${cam.icon}" alt="${cam.name}" /></span>
-        <span class="cam-drawer-name">${cam.shortName}</span>
-      `;
-      btn.addEventListener("click", () => selectCamera(cam.id));
-      camRow1.appendChild(btn);
-      camTileEls.push(btn);
-    });
-
-    // Optical Lens Filter Orbs
-    lensOrbsGroup.innerHTML = "";
-    lensOrbEls = [];
-    LENS_ORBS.filter((o) => o.id > 0).forEach((orb) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "lens-orb-btn";
-      btn.dataset.orb = String(orb.id);
-      btn.style.background = orb.css;
-      btn.setAttribute("aria-label", orb.name);
-      btn.addEventListener("click", () => {
+      btn.className = "filter-chip";
+      btn.textContent = name;
+      btn.dataset.idx = String(idx);
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
         haptic(6);
-        state.lensOrb = state.lensOrb === orb.id ? 0 : orb.id;
+        state.filterIdx = idx;
         syncUI();
         renderNow();
-        showToast(state.lensOrb ? `Lens: ${orb.name}` : "Lens filter off");
       });
-      lensOrbsGroup.appendChild(btn);
-      lensOrbEls.push(btn);
-    });
-
-    // 5 Glowing WB Orbs Strip
-    wbOrbsRow.innerHTML = "";
-    wbOrbEls = [];
-    WB_ORBS.forEach((orb, idx) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "wb-orb-btn";
-      btn.setAttribute("aria-label", orb.label);
-      btn.innerHTML = `<span class="wb-orb-dot" style="background:${orb.css}"></span>`;
-      btn.addEventListener("click", () => {
-        haptic(6);
-        state.activeOrbIdx = idx;
-        state.wbTemp = orb.temp;
-        state.wbTint = orb.tint;
-        state.wbMode = idx === 0 ? "auto" : "manual";
-        syncUI();
-        renderNow();
-        showToast(`WB: ${orb.label} (${orb.temp}K)`);
-      });
-      wbOrbsRow.appendChild(btn);
-      wbOrbEls.push(btn);
+      filterStrip.appendChild(btn);
     });
   }
 
-  // Atomic Camera Profile Transition (updates shader, ratio, EV, WB, zoom, dock icon, and clears W170 smear FBO!)
-  function selectCamera(camId) {
-    if (state.isRecording) return;
-    const cam = getCameraById(camId);
-    haptic(8);
-    state.camId = cam.id;
-    state.ratioKey = cam.defaultRatio;
-    state.wbTemp = cam.defaultWB.temp;
-    state.wbTint = cam.defaultWB.tint;
-    state.wbMode = "auto";
-    state.evStep = cam.defaultEV;
-    state.frameBorder = Boolean(cam.defaultFrameBorder);
-    state.spotEV = 0.0;
+  // Inline iOS 9–12 Top Sub-Menus (Flash / HDR / Timer)
+  function openSubMenu(kind) {
+    if (state.subMenu === kind) {
+      state.subMenu = null;
+      syncUI();
+      return;
+    }
+    state.subMenu = kind;
+    state.filterOpen = false;
+    topSubOptions.innerHTML = "";
 
-    if (cam.id === "iphone-5c") {
-      applyHardwareZoomIfPossible(1.0);
-    } else {
-      const fIdx = FOCAL_STEPS.indexOf(cam.defaultFocal);
-      if (fIdx >= 0) state.focalIdx = fIdx;
-      applyHardwareZoomIfPossible(1.0);
+    let options = [];
+    let current = "";
+    let iconSvg = "";
+
+    if (kind === "flash") {
+      iconSvg = `<svg viewBox="0 0 24 24" width="20" height="20"><path d="M13.5 2L5.5 13h5.5l-1 9 8.5-11h-5.5l0.5-9z" fill="currentColor"/></svg>`;
+      options = FLASH_MODES.map((m) => ({ val: m, label: m[0].toUpperCase() + m.slice(1) }));
+      current = state.flashMode;
+    } else if (kind === "hdr") {
+      iconSvg = `<span style="font-size:12px;font-weight:600">HDR</span>`;
+      options = HDR_MODES.map((m) => ({ val: m, label: m[0].toUpperCase() + m.slice(1) }));
+      current = state.hdrMode;
+    } else if (kind === "timer") {
+      iconSvg = `<svg viewBox="0 0 24 24" width="19" height="19"><circle cx="12" cy="13" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="12" y1="13" x2="12" y2="8.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="9.5" y1="3" x2="14.5" y2="3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+      options = TIMER_MODES.map((s) => ({ val: String(s), label: s === 0 ? "Off" : `${s}s` }));
+      current = String(state.timerSec);
     }
 
-    try { localStorage.setItem("amcam_v12_cam_id", cam.id); } catch { /* ignore */ }
+    topSubIcon.innerHTML = iconSvg;
+    options.forEach((opt) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sub-opt-btn";
+      b.textContent = opt.label;
+      if (opt.val === current) b.classList.add("active");
+      b.addEventListener("click", () => {
+        haptic(6);
+        if (kind === "flash") {
+          state.flashMode = opt.val;
+          if (state.flashMode === "on") showToast("Flash On — True Tone look active");
+        } else if (kind === "hdr") {
+          state.hdrMode = opt.val;
+        } else if (kind === "timer") {
+          state.timerSec = Number(opt.val);
+        }
+        state.subMenu = null;
+        syncUI();
+        renderNow();
+      });
+      topSubOptions.appendChild(b);
+    });
+    syncUI();
+  }
+
+  function syncUI() {
+    const isVideo = state.mode === "video";
+    stage.classList.toggle("mode-video", isVideo);
+    stage.classList.toggle("mode-photo", state.mode === "photo");
+    stage.classList.toggle("mode-square", state.mode === "square");
+
+    // Top Bar Switching
+    topIconsRow.hidden = isVideo || Boolean(state.subMenu);
+    topSubRow.hidden = isVideo || !state.subMenu;
+    videoTopRow.hidden = !isVideo;
+
+    // Flash icon state
+    const flashOn = state.flashMode === "on";
+    const flashOff = state.flashMode === "off";
+    flashBtn.classList.toggle("is-on", flashOn);
+    flashBtn.classList.toggle("is-off", flashOff);
+    flashSlash.setAttribute("opacity", flashOff ? "1" : "0");
+    flashSlashFg.setAttribute("opacity", flashOff ? "1" : "0");
+    videoFlashBtn.classList.toggle("is-on", flashOn);
+    videoFlashBtn.classList.toggle("is-off", flashOff);
+    vFlashSlash.setAttribute("opacity", flashOff ? "1" : "0");
+    vFlashSlashFg.setAttribute("opacity", flashOff ? "1" : "0");
+
+    // HDR state
+    hdrBtn.classList.toggle("is-on", state.hdrMode === "on");
+    hdrBtn.classList.toggle("is-off", state.hdrMode === "off");
+    hdrLabel.textContent = state.hdrMode === "off" ? "HDR" : (state.hdrMode === "auto" ? "HDR A" : "HDR");
+    hdrActivePill.hidden = isVideo || state.hdrMode !== "on";
+
+    // Live Photos
+    liveBtn.classList.toggle("is-on", state.liveOn);
+    liveBadge.hidden = isVideo || !state.liveOn;
+
+    // Timer
+    timerBtn.classList.toggle("is-on", state.timerSec > 0);
+    timerBadge.hidden = state.timerSec <= 0;
+    timerBadge.textContent = `${state.timerSec}s`;
+
+    // Filters
+    filterBtn.classList.toggle("is-on", state.filterIdx > 0 || state.filterOpen);
+    filterStripWrap.hidden = isVideo || !state.filterOpen;
+    filterStrip.querySelectorAll(".filter-chip").forEach((el) => {
+      el.classList.toggle("active", Number(el.dataset.idx) === state.filterIdx);
+    });
+
+    // Mic (opt-in inside VIDEO mode)
+    micBtn.classList.toggle("is-on", state.micEnabled);
+    micSlash.setAttribute("opacity", state.micEnabled ? "0" : "1");
+    micSlashFg.setAttribute("opacity", state.micEnabled ? "0" : "1");
+
+    // Viewfinder badges
+    flashLookPill.hidden = isVideo || !flashOn;
+    sampleImg.hidden = !state.sampleMode;
+    sampleBadge.hidden = !state.sampleMode;
+    aeafLockPill.hidden = !state.aeafLocked;
+    ruleGrid.classList.toggle("hidden-grid", !state.gridVisible);
+
+    // Bottom mode rail & shutter
+    modeBtns.forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
+    shutterBtn.classList.toggle("video-mode", isVideo);
+    shutterBtn.setAttribute("aria-label", isVideo ? (state.isRecording ? "Stop Video" : "Record Video") : "Take Photo");
+    centerModeRail();
+  }
+
+  function setMode(nextMode) {
+    if (state.isRecording || !MODES.includes(nextMode) || state.mode === nextMode) return;
+    haptic(6);
+    state.mode = nextMode;
+    state.subMenu = null;
+    if (nextMode === "video") state.filterOpen = false;
     syncUI();
     layoutViewfinder();
     renderNow();
-    const tintStr = cam.defaultWB.tint > 0 ? `+${cam.defaultWB.tint}` : `${cam.defaultWB.tint}`;
-    showToast(`${cam.name} • ${cam.defaultRatio} • ${cam.defaultWB.temp}K ${tintStr}`);
   }
 
-  function setCaptureMode(mode) {
-    if (state.isRecording || (mode !== "photo" && mode !== "video")) return;
-    haptic(6);
-    state.captureMode = mode;
-    syncUI();
-    showToast(mode === "video" ? `${getActiveCamera().name} Video` : `${getActiveCamera().name} Photo`);
-  }
-
-  // Sync Every UI Element to Current State
-  function syncUI() {
-    const cam = getActiveCamera();
-    activeCamChip.textContent = cam.shortName;
-    activeCamIcon.src = cam.icon;
-    activeCamIcon.alt = cam.name;
-
-    // Segmented PHOTO | VIDEO toggle (both 100% free & unlocked)
-    const isVideo = state.captureMode === "video";
-    modeSegPhoto.classList.toggle("active", !isVideo);
-    modeSegVideo.classList.toggle("active", isVideo);
-    modeSegPhoto.setAttribute("aria-selected", String(!isVideo));
-    modeSegVideo.setAttribute("aria-selected", String(isVideo));
-    modeSeg.hidden = state.isRecording;
-
-    updateZoomReadout();
-    evPillText.textContent = state.evStep > 0 ? `+${state.evStep}` : String(state.evStep);
-    shutterBtn.classList.toggle("video-mode", isVideo);
-
-    // Strip mode
-    stage.classList.toggle("strip-wb-pad", state.stripMode === "wb-pad" && !state.stripCollapsed);
-    stage.classList.toggle("strip-wb-orbs", state.stripMode === "wb-orbs" && !state.stripCollapsed);
-    stage.classList.toggle("strip-collapsed", state.stripCollapsed);
-    stripTools.classList.toggle("active", state.stripMode === "tools");
-    stripWBPad.classList.toggle("active", state.stripMode === "wb-pad");
-    stripWBOrbs.classList.toggle("active", state.stripMode === "wb-orbs");
-
-    // WB Readout & Knob Position
-    wbReadout.textContent = `${Math.round(state.wbTemp)}K ${state.wbTint > 0 ? "+" : ""}${state.wbTint}`;
-    const kx = ((state.wbTemp - 2500) / (9500 - 2500)) * 100;
-    const ky = (1 - (state.wbTint + 10) / 20) * 100;
-    wbKnob.style.left = `${Math.max(5, Math.min(95, kx))}%`;
-    wbKnob.style.top = `${Math.max(10, Math.min(90, ky))}%`;
-    wbAutoBtn.classList.toggle("active", state.wbMode === "auto");
-    wbDaylightBtn.classList.toggle("active", state.wbMode === "daylight");
-    wbTungstenBtn.classList.toggle("active", state.wbMode === "tungsten");
-    orbMiniPreview.style.background = WB_ORBS[state.activeOrbIdx].css;
-    wbOrbEls.forEach((el, idx) => el.classList.toggle("active", idx === state.activeOrbIdx));
-
-    // FXN Color Profile Sheet
-    fxnCards.forEach((btn) => btn.classList.toggle("active", Number(btn.dataset.fxn) === state.fxnProfile));
-    fxnDesc.textContent = cam.supportsFXN
-      ? "Compared to FXN, FXN2 offers smoother tones and colors, with slightly lower contrast."
-      : `${cam.name} uses its dedicated sensor pipeline. Switch to OFM R or FXN R for FXN / FXN 2 sub-profiles.`;
-    profileSlash.setAttribute("opacity", cam.supportsFXN ? "0" : "0.7");
-
-    // Ratio cards
-    ratioCards.forEach((btn) => btn.classList.toggle("active", btn.dataset.ratio === state.ratioKey));
-
-    // Camera Drawer tiles + lens orbs + smear slider (W170 ONLY — hidden on iPhone 5c!)
-    camTileEls.forEach((el) => el.classList.toggle("active", el.dataset.camId === cam.id));
-    lensOrbEls.forEach((el) => el.classList.toggle("active", Number(el.dataset.orb) === state.lensOrb));
-    frameBorderBtn.classList.toggle("active", state.frameBorder);
-    rgbSplitBtn.classList.toggle("active", state.rgbSplit);
-
-    if (smearControlRow) {
-      smearControlRow.hidden = !cam.supportsSmear;
+  async function toggleTorch(on) {
+    const track = state.stream && state.stream.getVideoTracks()[0];
+    if (track && track.getCapabilities && track.getCapabilities().torch) {
+      try { await track.applyConstraints({ advanced: [{ torch: on }] }); } catch { /* ignore */ }
     }
-    if (smearSlider && smearValue) {
-      const pct = Math.round(state.smearAmount * 100);
-      smearSlider.value = String(pct);
-      smearValue.textContent = `${pct}%`;
-    }
-
-    // Sample & Grid & Tool states
-    sampleImg.hidden = !state.sampleMode;
-    sampleBadge.hidden = !state.sampleMode;
-    sampleModeBtn.classList.toggle("active", state.sampleMode);
-    sampleBtnLabel.textContent = state.sampleMode ? "LIVE CAM" : "SAMPLE";
-    ruleGrid.classList.toggle("hidden-grid", !state.gridVisible);
-
-    const fm = flashModes[state.flashIdx];
-    flashSlash.setAttribute("opacity", fm === "off" ? "1" : "0");
-    flashBtn.classList.toggle("is-active", fm === "on");
-    flashBtn.classList.toggle("is-off", fm === "off");
-
-    const tSec = timerOptions[state.timerIdx];
-    timerBadge.hidden = tSec <= 0;
-    timerBadge.textContent = String(tSec);
-    timerBtn.classList.toggle("is-active", tSec > 0);
-
-    doubleExpBtn.classList.toggle("is-active", state.doubleExpOn);
-    doubleBadge.hidden = !state.doubleExpOn;
-    doubleBadge.textContent = state.doubleShotCanvas ? "DBL 2/2" : "DBL 1/2";
-
-    proStatusText.textContent = "All 5 Cameras & Video Free & Unlocked";
-    proStatusPill.textContent = "FREE";
   }
 
-  // Sheet open / close
-  function openSheet(name) {
-    closeSheets();
-    haptic(6);
-    activeSheet = name;
-    sheetBackdrop.hidden = false;
-    const el = name === "profileSheet" ? profileSheet : cameraDrawer;
-    el.hidden = false;
-    requestAnimationFrame(() => {
-      sheetBackdrop.classList.add("is-open");
-      el.classList.add("is-open");
-    });
-  }
-
-  function closeSheets() {
-    if (!activeSheet) return;
-    const name = activeSheet;
-    activeSheet = null;
-    sheetBackdrop.classList.remove("is-open");
-    profileSheet.classList.remove("is-open");
-    cameraDrawer.classList.remove("is-open");
-    setTimeout(() => {
-      if (!activeSheet) {
-        sheetBackdrop.hidden = true;
-        if (name === "profileSheet" || profileSheet.hidden === false) profileSheet.hidden = true;
-        if (name === "cameraDrawer" || cameraDrawer.hidden === false) cameraDrawer.hidden = true;
-      }
-    }, 320);
-  }
-
-  // Interactive WB XY Pad Scrubbing
-  let scrubbingWB = false;
-  function updateWBFromPointer(clientX, clientY) {
-    const rect = wbXYPad.getBoundingClientRect();
-    const nx = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(rect.width, 1)));
-    const ny = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(rect.height, 1)));
-    state.wbTemp = Math.round((2500 + nx * 7000) / 100) * 100;
-    state.wbTint = Math.round((1 - ny * 2) * 10);
-    state.wbMode = "manual";
-    syncUI();
-    renderNow();
-  }
-  wbXYPad.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    scrubbingWB = true;
-    wbXYPad.setPointerCapture(e.pointerId);
-    updateWBFromPointer(e.clientX, e.clientY);
-  });
-  wbXYPad.addEventListener("pointermove", (e) => {
-    if (scrubbingWB) updateWBFromPointer(e.clientX, e.clientY);
-  });
-  wbXYPad.addEventListener("pointerup", () => { scrubbingWB = false; });
-  wbXYPad.addEventListener("pointercancel", () => { scrubbingWB = false; });
-
-  // Capture Exact-Parity Processed Photo (identical shader, WB, EV, zoom, smear=0 for iPhone 5c, grain pitch & ratio crop)
-  async function renderProcessedPhoto(source, srcW, srcH) {
-    const targetAspect = getRatioAspect();
+  async function renderProcessedPhoto(source, srcW, srcH, autoFired) {
+    const targetAspect = getTargetAspect();
     let outW = srcW;
     let outH = srcH;
     if (srcW / Math.max(srcH, 1) > targetAspect) {
@@ -731,8 +574,7 @@
 
     const eng = ensurePhotoEngine();
     if (eng && eng.supported) {
-      eng.setDoubleExposureSource(state.doubleShotCanvas);
-      const ok = eng.render(source, srcW, srcH, outW, outH, getRenderOpts(performance.now() * 0.001));
+      const ok = eng.render(source, srcW, srcH, outW, outH, getRenderOpts(performance.now() * 0.001, true, autoFired));
       if (ok) {
         return new Promise((res) => offscreenPhotoCanvas.toBlob(res, "image/jpeg", 0.92));
       }
@@ -744,50 +586,33 @@
     if (state.isCapturing) return;
     const src = getLiveSource();
     if (!src) {
-      showToast("No camera — tap SAMPLE to test");
+      showToast("No camera — tap Sample to preview");
       return;
     }
 
     state.isCapturing = true;
-    const fm = flashModes[state.flashIdx];
-    const shouldFlash = fm === "on";
+    const sceneLum = previewEngine.sampleSceneLuma();
+    const autoFired = state.flashMode === "auto" && sceneLum < 0.28;
+    const shouldFlash = state.flashMode === "on" || autoFired;
+
     try {
       if (shouldFlash) {
         screenFlash.classList.add("active");
-        const track = state.stream && state.stream.getVideoTracks()[0];
-        if (track && track.getCapabilities && track.getCapabilities().torch) {
-          track.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {});
+        if (!state.sampleMode && state.facingMode === "environment") {
+          toggleTorch(true);
         }
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => setTimeout(r, 110));
       }
 
-      haptic(14);
+      haptic(12);
       shutterBlink.classList.remove("flash");
       void shutterBlink.offsetWidth;
       shutterBlink.classList.add("flash");
 
-      if (state.doubleExpOn && !state.doubleShotCanvas) {
-        const snap = document.createElement("canvas");
-        snap.width = sensorCanvas.width;
-        snap.height = sensorCanvas.height;
-        snap.getContext("2d").drawImage(sensorCanvas, 0, 0);
-        state.doubleShotCanvas = snap;
-        previewEngine.setDoubleExposureSource(snap);
-        syncUI();
-        showToast("Double Exposure 1/2 saved — take shot 2");
-        return;
-      }
-
-      const blob = await renderProcessedPhoto(src.el, src.w, src.h);
-      if (state.doubleExpOn && state.doubleShotCanvas) {
-        state.doubleShotCanvas = null;
-        previewEngine.setDoubleExposureSource(null);
-        state.doubleExpOn = false;
-        syncUI();
-      }
+      const blob = await renderProcessedPhoto(src.el, src.w, src.h, autoFired);
       if (blob) {
         const url = URL.createObjectURL(blob);
-        const item = {
+        await addItemToGallery({
           id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           type: "photo",
           url,
@@ -795,47 +620,67 @@
           thumbUrl: url,
           ext: "jpg",
           mime: "image/jpeg",
-          formatTag: `${state.camId}_${state.ratioKey.replace(":", "x")}`,
+          modeTag: state.mode,
           createdAt: Date.now()
-        };
-        await addItemToGallery(item);
+        });
       }
     } finally {
       if (shouldFlash) {
         setTimeout(() => {
           screenFlash.classList.remove("active");
-          const track = state.stream && state.stream.getVideoTracks()[0];
-          if (track && track.getCapabilities && track.getCapabilities().torch) {
-            track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
-          }
+          toggleTorch(false);
         }, 70);
       }
       state.isCapturing = false;
     }
   }
 
-  // Video Recording (exact processed live canvas stream — zero crop jump, no Web Audio API)
-  function startRecording() {
+  async function startRecording() {
     if (!previewEngine.supported || !sensorCanvas.captureStream) {
       showToast("Video recording unavailable");
       return;
     }
-    const stream = sensorCanvas.captureStream(30);
-    state.fxStream = stream;
+    const videoStream = sensorCanvas.captureStream(30);
+    const tracks = [...videoStream.getVideoTracks()];
+
+    // Only request microphone if user explicitly toggled Mic ON inside VIDEO mode
+    if (state.micEnabled && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        const aStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        state.audioStream = aStream;
+        aStream.getAudioTracks().forEach((t) => tracks.push(t));
+      } catch {
+        showToast("Mic denied — recording silent video");
+      }
+    }
+
+    if (state.flashMode === "on" && state.facingMode === "environment") {
+      toggleTorch(true);
+    }
+
+    const combined = new MediaStream(tracks);
+    state.fxStream = videoStream;
     state.recordedChunks = [];
     const mimes = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp8", "video/webm"];
     const mimeType = mimes.find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
+
     try {
-      state.mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 4000000 } : undefined);
+      state.mediaRecorder = new MediaRecorder(combined, mimeType ? { mimeType, videoBitsPerSecond: 4500000 } : undefined);
     } catch {
-      stopTracks(stream);
+      stopTracks(videoStream);
+      stopTracks(state.audioStream);
+      state.audioStream = null;
       showToast("MediaRecorder unsupported");
       return;
     }
+
     state.mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) state.recordedChunks.push(e.data); };
     state.mediaRecorder.onstop = async () => {
+      toggleTorch(false);
       stopTracks(state.fxStream);
+      stopTracks(state.audioStream);
       state.fxStream = null;
+      state.audioStream = null;
       const bType = state.mediaRecorder.mimeType || mimeType || "video/mp4";
       const blob = new Blob(state.recordedChunks, { type: bType });
       const url = URL.createObjectURL(blob);
@@ -851,20 +696,21 @@
         thumbUrl: tc.toDataURL("image/jpeg", 0.85),
         ext: bType.includes("webm") ? "webm" : "mp4",
         mime: bType,
-        formatTag: state.camId,
+        modeTag: "video",
         createdAt: Date.now()
       });
     };
+
     state.mediaRecorder.start(250);
     state.isRecording = true;
     shutterBtn.classList.add("recording");
-    modeSeg.hidden = true;
-    timerWrap.hidden = false;
+    recDot.hidden = false;
     state.recStartMs = Date.now();
     timerText.textContent = "00:00:00";
     state.timerInterval = setInterval(() => {
       const sec = Math.floor((Date.now() - state.recStartMs) / 1000);
-      timerText.textContent = [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60].map((v) => String(v).padStart(2, "0")).join(":");
+      timerText.textContent = [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60]
+        .map((v) => String(v).padStart(2, "0")).join(":");
     }, 250);
   }
 
@@ -872,8 +718,8 @@
     if (state.mediaRecorder && state.mediaRecorder.state !== "inactive") state.mediaRecorder.stop();
     state.isRecording = false;
     shutterBtn.classList.remove("recording");
-    timerWrap.hidden = true;
-    modeSeg.hidden = false;
+    recDot.hidden = true;
+    timerText.textContent = "00:00:00";
     clearInterval(state.timerInterval);
   }
 
@@ -882,21 +728,19 @@
       clearInterval(timerCountdownId);
       isCountingDown = false;
       timerCountdown.classList.remove("visible");
-      showToast("Timer cancelled");
       return;
     }
-    if (state.captureMode === "video") {
+    if (state.mode === "video") {
       if (state.isRecording) stopRecording();
       else startRecording();
       return;
     }
-    const secs = timerOptions[state.timerIdx];
-    if (secs <= 0) {
+    if (state.timerSec <= 0) {
       capturePhoto();
       return;
     }
     isCountingDown = true;
-    let rem = secs;
+    let rem = state.timerSec;
     const step = () => {
       haptic(8);
       timerCountdown.textContent = String(rem);
@@ -940,10 +784,10 @@
       tx.objectStore(STORE_NAME).put({
         id: item.id, type: item.type, blob: item.blob,
         thumbUrl: item.type === "video" ? item.thumbUrl : "",
-        ext: item.ext, mime: item.mime, formatTag: item.formatTag, createdAt: item.createdAt
+        ext: item.ext, mime: item.mime, modeTag: item.modeTag, createdAt: item.createdAt
       });
     }
-    showToast(`Saved (${getActiveCamera().name})`);
+    showToast(item.type === "video" ? "Video saved" : "Saved");
   }
 
   async function loadGallery() {
@@ -959,19 +803,18 @@
     };
   }
 
-  function layoutCarousel3D() {
+  function layoutCarousel() {
     carouselCardEls.forEach((card, i) => {
       const d = i - carouselPos;
       const ad = Math.abs(d);
-      if (ad > 3.1) { card.style.opacity = "0"; card.style.pointerEvents = "none"; return; }
-      const x = d * 78 - Math.sign(d) * Math.min(ad, 2.5) * ad * 3.2;
-      const z = -ad * ad * 36;
-      const ry = Math.max(-52, Math.min(52, -d * 19));
-      const sc = Math.max(0.62, 1.0 - ad * 0.12);
-      card.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px,0,${z.toFixed(1)}px) rotateY(${ry.toFixed(1)}deg) scale(${sc.toFixed(3)})`;
-      card.style.opacity = String(Math.max(0, Math.min(1, 1.0 - Math.max(0, ad - 0.6) * 0.44)).toFixed(3));
+      if (ad > 3.6) { card.style.opacity = "0"; card.style.pointerEvents = "none"; return; }
+      const x = d * 64;
+      const sc = ad < 0.5 ? 1.08 : 0.94;
+      card.style.transform = `translate(-50%, -50%) translateX(${x.toFixed(1)}px) scale(${sc.toFixed(2)})`;
+      card.style.opacity = String(Math.max(0.25, 1.0 - ad * 0.16).toFixed(2));
+      card.style.borderColor = ad < 0.5 ? "#ffd60a" : "rgba(255,255,255,0.16)";
       card.style.zIndex = String(100 - Math.round(ad * 10));
-      card.style.pointerEvents = ad < 2.6 ? "auto" : "none";
+      card.style.pointerEvents = "auto";
     });
   }
 
@@ -980,9 +823,9 @@
     const step = () => {
       if (carouselDragging) return;
       const diff = target - carouselPos;
-      if (Math.abs(diff) < 0.01) { carouselPos = target; layoutCarousel3D(); return; }
-      carouselPos += diff * 0.2;
-      layoutCarousel3D();
+      if (Math.abs(diff) < 0.01) { carouselPos = target; layoutCarousel(); return; }
+      carouselPos += diff * 0.22;
+      layoutCarousel();
       carouselRaf = requestAnimationFrame(step);
     };
     carouselRaf = requestAnimationFrame(step);
@@ -1003,14 +846,14 @@
     if (isP) { previewVideo.pause(); previewImg.src = it.url; }
     else { previewVideo.src = it.url; previewVideo.play().catch(() => {}); }
     const d = new Date(it.createdAt || Date.now());
-    pvDate.textContent = `${d.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]}, ${d.getFullYear()}`;
+    pvDate.textContent = `${d.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]} ${d.getFullYear()}`;
     downloadLink.href = it.url;
-    downloadLink.download = `amcam_${it.formatTag || "shot"}_${it.createdAt}.${it.ext}`;
+    downloadLink.download = `iphone6s_${it.createdAt}.${it.ext}`;
   }
 
   function openViewer() {
     if (state.isRecording || galleryItems.length === 0) {
-      showToast("No saved captures yet");
+      showToast("No photos yet");
       return;
     }
     galleryIndex = 0; carouselPos = 0;
@@ -1027,7 +870,7 @@
       carouselCardEls.push(b);
     });
     renderHero();
-    layoutCarousel3D();
+    layoutCarousel();
     previewModal.hidden = false;
     requestAnimationFrame(() => previewModal.classList.add("is-open"));
   }
@@ -1035,181 +878,68 @@
   function closeViewer() {
     previewVideo.pause();
     previewModal.classList.remove("is-open");
-    setTimeout(() => { if (!previewModal.classList.contains("is-open")) previewModal.hidden = true; }, 320);
+    setTimeout(() => { if (!previewModal.classList.contains("is-open")) previewModal.hidden = true; }, 280);
   }
 
-  // Wire ALL Interactive Controls
-  modeSegPhoto.addEventListener("click", () => setCaptureMode("photo"));
-  modeSegVideo.addEventListener("click", () => setCaptureMode("video"));
+  // Wire Top Bar Controls
+  flashBtn.addEventListener("click", () => openSubMenu("flash"));
+  hdrBtn.addEventListener("click", () => openSubMenu("hdr"));
+  timerBtn.addEventListener("click", () => openSubMenu("timer"));
 
-  zoomStepBtns.forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      haptic(6);
-      setZoomStep(Number(btn.dataset.zoom), true);
+  videoFlashBtn.addEventListener("click", () => {
+    haptic(6);
+    state.flashMode = state.flashMode === "on" ? "off" : "on";
+    toggleTorch(state.flashMode === "on" && state.facingMode === "environment");
+    syncUI();
+  });
+
+  liveBtn.addEventListener("click", () => {
+    haptic(6);
+    state.liveOn = !state.liveOn;
+    syncUI();
+    showToast(state.liveOn ? "Live On" : "Live Off");
+  });
+
+  filterBtn.addEventListener("click", () => {
+    haptic(6);
+    state.subMenu = null;
+    state.filterOpen = !state.filterOpen;
+    syncUI();
+  });
+
+  micBtn.addEventListener("click", () => {
+    haptic(6);
+    state.micEnabled = !state.micEnabled;
+    syncUI();
+    showToast(state.micEnabled ? "Video mic On" : "Video mic Off (music safe)");
+  });
+
+  // Mode rail (tap to switch; double-tap PHOTO toggles 3×3 grid!)
+  let lastModeTap = 0;
+  modeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const m = btn.dataset.mode;
+      const now = Date.now();
+      if (m === state.mode && now - lastModeTap < 340) {
+        state.gridVisible = !state.gridVisible;
+        syncUI();
+        showToast(state.gridVisible ? "Grid On" : "Grid Off");
+        lastModeTap = 0;
+        return;
+      }
+      lastModeTap = now;
+      setMode(m);
     });
   });
 
-  moreMenuBtn.addEventListener("click", () => openSheet("profileSheet"));
-  profileSheetBtn.addEventListener("click", () => openSheet("profileSheet"));
-  camDrawerBtn.addEventListener("click", () => openSheet("cameraDrawer"));
-  drawerDismissBtn.addEventListener("click", closeSheets);
-  sheetBackdrop.addEventListener("click", closeSheets);
-  document.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", closeSheets));
-
-  wbPadToggleBtn.addEventListener("click", () => {
-    haptic(6);
-    state.stripCollapsed = false;
-    state.stripMode = state.stripMode === "wb-pad" ? "tools" : "wb-pad";
-    syncUI();
-  });
-
-  wbOrbsToggleBtn.addEventListener("click", () => {
-    haptic(6);
-    state.stripCollapsed = false;
-    state.stripMode = state.stripMode === "wb-orbs" ? "tools" : "wb-orbs";
-    syncUI();
-  });
-
-  dockCollapseBtn.addEventListener("click", () => {
-    haptic(6);
-    state.stripCollapsed = !state.stripCollapsed;
-    syncUI();
-  });
-
-  focalBtn.addEventListener("click", () => {
-    haptic(6);
-    state.focalIdx = (state.focalIdx + 1) % FOCAL_STEPS.length;
-    const mm = FOCAL_STEPS[state.focalIdx];
-    applyHardwareZoomIfPossible(mm / 24);
-    updateZoomReadout();
-    renderNow();
-    showToast(`Zoom: ${mm}mm (${state.zoomFactor.toFixed(1)}x)`);
-  });
-
-  evPillBtn.addEventListener("click", () => {
-    haptic(6);
-    const cur = evStepsCycle.indexOf(state.evStep);
-    state.evStep = evStepsCycle[(cur + 1) % evStepsCycle.length];
-    syncUI();
-    renderNow();
-  });
-
-  wbAutoBtn.addEventListener("click", () => {
-    haptic(6);
-    const cam = getActiveCamera();
-    state.wbTemp = cam.defaultWB.temp;
-    state.wbTint = cam.defaultWB.tint;
-    state.wbMode = "auto";
-    syncUI();
-    renderNow();
-    showToast(`WB Auto: ${state.wbTemp}K ${state.wbTint}`);
-  });
-  wbDaylightBtn.addEventListener("click", () => {
-    haptic(6);
-    const cam = getActiveCamera();
-    state.wbTemp = 5500;
-    state.wbTint = cam.id === "grd-r" ? -8 : 0;
-    state.wbMode = "daylight";
-    syncUI();
-    renderNow();
-    showToast(`Daylight: 5500K ${state.wbTint}`);
-  });
-  wbTungstenBtn.addEventListener("click", () => {
-    haptic(6);
-    state.wbTemp = 3200;
-    state.wbTint = -2;
-    state.wbMode = "tungsten";
-    syncUI();
-    renderNow();
-    showToast("Tungsten: 3200K -2");
-  });
-
-  importPhotoBtn.addEventListener("click", () => importFileInput.click());
-  importFileInput.addEventListener("change", async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const bitmap = await createImageBitmap(file);
-    const blob = await renderProcessedPhoto(bitmap, bitmap.width, bitmap.height);
-    bitmap.close();
-    e.target.value = "";
-    if (blob) {
-      const url = URL.createObjectURL(blob);
-      await addItemToGallery({
-        id: `imp_${Date.now()}`, type: "photo", url, blob, thumbUrl: url,
-        ext: "jpg", mime: "image/jpeg", formatTag: state.camId, createdAt: Date.now()
-      });
-    }
-  });
-
-  doubleExpBtn.addEventListener("click", () => {
-    haptic(6);
-    state.doubleExpOn = !state.doubleExpOn;
-    if (!state.doubleExpOn) {
-      state.doubleShotCanvas = null;
-      previewEngine.setDoubleExposureSource(null);
-    }
-    syncUI();
-    showToast(state.doubleExpOn ? "Double Exposure ON" : "Double Exposure OFF");
-  });
-
-  timerBtn.addEventListener("click", () => {
-    haptic(6);
-    state.timerIdx = (state.timerIdx + 1) % timerOptions.length;
-    syncUI();
-    showToast(timerOptions[state.timerIdx] ? `Timer: ${timerOptions[state.timerIdx]}s` : "Timer OFF");
-  });
-
-  flashBtn.addEventListener("click", () => {
-    haptic(6);
-    state.flashIdx = (state.flashIdx + 1) % flashModes.length;
-    syncUI();
-    showToast(`Flash: ${flashModes[state.flashIdx].toUpperCase()}`);
-  });
-
+  shutterBtn.addEventListener("click", triggerShutter);
   switchBtn.addEventListener("click", () => {
     if (state.isRecording) return;
-    haptic(6);
+    haptic(8);
+    switchBtn.classList.add("spinning");
+    setTimeout(() => switchBtn.classList.remove("spinning"), 280);
     state.facingMode = state.facingMode === "environment" ? "user" : "environment";
     if (!state.sampleMode) initCamera();
-  });
-
-  fxnCards.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      haptic(6);
-      state.fxnProfile = Number(btn.dataset.fxn);
-      syncUI();
-      renderNow();
-      showToast(state.fxnProfile === 1 ? "Color Profile: FXN 2" : "Color Profile: FXN");
-    });
-  });
-
-  ratioCards.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      haptic(6);
-      state.ratioKey = btn.dataset.ratio;
-      syncUI();
-      layoutViewfinder();
-      renderNow();
-      showToast(`Ratio: ${state.ratioKey}`);
-    });
-  });
-
-  if (amStudioBanner) {
-    amStudioBanner.addEventListener("click", () => {
-      haptic(6);
-      showToast("All 5 cameras & video recording unlocked");
-    });
-  }
-
-  sampleModeBtn.addEventListener("click", () => {
-    haptic(6);
-    state.sampleMode = !state.sampleMode;
-    syncUI();
-    closeSheets();
-    if (!state.sampleMode && !state.stream) initCamera();
-    else { startRenderLoop(); renderNow(); }
-    showToast(state.sampleMode ? "Sample preview active" : "Live camera active");
   });
 
   cameraSampleBtn.addEventListener("click", () => {
@@ -1219,41 +949,8 @@
     startRenderLoop();
     renderNow();
   });
-
   cameraRetryBtn.addEventListener("click", initCamera);
 
-  drawerResetBtn.addEventListener("click", () => {
-    haptic(6);
-    state.gridVisible = !state.gridVisible;
-    syncUI();
-    showToast(state.gridVisible ? "Grid ON" : "Grid OFF");
-  });
-
-  frameBorderBtn.addEventListener("click", () => {
-    haptic(6);
-    state.frameBorder = !state.frameBorder;
-    syncUI();
-    renderNow();
-    showToast(state.frameBorder ? "Frame border ON" : "Frame border OFF");
-  });
-
-  if (smearSlider) {
-    smearSlider.addEventListener("input", () => {
-      state.smearAmount = Number(smearSlider.value) / 100;
-      if (smearValue) smearValue.textContent = `${smearSlider.value}%`;
-      renderNow();
-    });
-  }
-
-  rgbSplitBtn.addEventListener("click", () => {
-    haptic(6);
-    state.rgbSplit = !state.rgbSplit;
-    syncUI();
-    renderNow();
-    showToast(state.rgbSplit ? "RGB Prism ON" : "RGB Prism OFF");
-  });
-
-  shutterBtn.addEventListener("click", triggerShutter);
   thumbBtn.addEventListener("click", openViewer);
   closePreviewBtn.addEventListener("click", closeViewer);
   deleteMediaBtn.addEventListener("click", async () => {
@@ -1275,12 +972,12 @@
     const it = galleryItems[galleryIndex];
     if (/iPad|iPhone|iPod/.test(navigator.userAgent) && it && navigator.canShare) {
       try {
-        const f = new File([it.blob], `amcam_${it.createdAt}.${it.ext}`, { type: it.mime });
+        const f = new File([it.blob], `iphone6s_${it.createdAt}.${it.ext}`, { type: it.mime });
         if (navigator.canShare({ files: [f] })) {
           e.preventDefault();
-          await navigator.share({ files: [f], title: "AM Cam" });
+          await navigator.share({ files: [f], title: "iPhone 6s Photo" });
         }
-      } catch { /* cancel */ }
+      } catch { /* user cancelled */ }
     }
   });
 
@@ -1293,8 +990,8 @@
   pvCarouselWrap.addEventListener("pointermove", (e) => {
     if (!carouselDragging) return;
     const dx = e.clientX - cStartX; carouselDragMoved = Math.abs(dx);
-    carouselPos = Math.max(-0.35, Math.min(galleryItems.length - 0.65, cStartPos - dx / 78));
-    layoutCarousel3D();
+    carouselPos = Math.max(-0.35, Math.min(galleryItems.length - 0.65, cStartPos - dx / 64));
+    layoutCarousel();
     const near = Math.max(0, Math.min(galleryItems.length - 1, Math.round(carouselPos)));
     if (near !== galleryIndex) { galleryIndex = near; renderHero(); }
   });
@@ -1305,8 +1002,9 @@
     galleryIndex = t; renderHero(); animateCarouselTo(t);
   });
 
-  // Viewfinder Tap-to-Focus, Spot-EV Vertical Drag & Pinch-to-Zoom
-  let vfStartY = 0, vfStartEV = 0, vfDragging = false, vfPinchDist = 0, vfPinchZoom = 1, vfLastTouchMs = 0;
+  // Tap-to-focus, long-press AE/AF LOCK, vertical EV drag, horizontal mode swipe, pinch-to-zoom
+  let vfStartX = 0, vfStartY = 0, vfStartEV = 0, vfDraggingEV = false, vfPinchDist = 0, vfPinchZoom = 1, vfLastTouchMs = 0, vfLongFired = false;
+
   function updateSpotEVVisual() {
     const pct = 50 - (state.spotEV / 2.0) * 40;
     exposureSun.style.top = `${pct}%`;
@@ -1314,10 +1012,11 @@
     expLineBottom.style.height = `${Math.max(0, 100 - pct - 11)}%`;
     exposureReadout.textContent = `${state.spotEV > 0 ? "+" : ""}${state.spotEV.toFixed(1)}`;
   }
-  function triggerFocus(cx, cy) {
+
+  function triggerFocus(cx, cy, lock = false) {
     const r = viewfinder.getBoundingClientRect();
-    const x = Math.max(36, Math.min(r.width - 36, cx - r.left));
-    const y = Math.max(48, Math.min(r.height - 48, cy - r.top));
+    const x = Math.max(38, Math.min(r.width - 38, cx - r.left));
+    const y = Math.max(50, Math.min(r.height - 50, cy - r.top));
     focusControl.style.left = `${x}px`;
     focusControl.style.top = `${y}px`;
     focusControl.classList.toggle("flip-left", x > r.width * 0.68);
@@ -1327,42 +1026,60 @@
     focusActive = true;
     state.focusX = x / r.width;
     state.focusY = y / r.height;
-    state.targetFocusStrength = 0.85;
+    state.targetFocusStrength = 0.72;
+    state.aeafLocked = lock;
+    syncUI();
     updateSpotEVVisual();
+    renderNow();
     clearTimeout(focusDimTimeout); clearTimeout(focusHideTimeout);
-    focusDimTimeout = setTimeout(() => focusControl.classList.add("dimmed"), 1800);
-    focusHideTimeout = setTimeout(() => { focusControl.classList.remove("active", "dimmed"); focusActive = false; }, 3200);
+    if (!lock) {
+      focusDimTimeout = setTimeout(() => focusControl.classList.add("dimmed"), 1900);
+      focusHideTimeout = setTimeout(() => { focusControl.classList.remove("active", "dimmed"); focusActive = false; }, 3400);
+    }
   }
+
   viewfinder.addEventListener("touchstart", (e) => {
-    if (zoomPillBar.contains(e.target)) return;
+    if (filterStripWrap.contains(e.target) || cameraStatus.contains(e.target)) return;
     vfLastTouchMs = Date.now();
+    state.subMenu = null;
     if (e.touches.length === 2) {
+      clearTimeout(longPressTimer);
       vfPinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       vfPinchZoom = state.zoomFactor;
       return;
     }
-    if (e.touches.length === 1 && !cameraStatus.contains(e.target)) {
-      vfStartY = e.touches[0].clientY; vfStartEV = state.spotEV; vfDragging = false;
+    if (e.touches.length === 1) {
+      vfStartX = e.touches[0].clientX;
+      vfStartY = e.touches[0].clientY;
+      vfStartEV = state.spotEV;
+      vfDraggingEV = false;
+      vfLongFired = false;
+      const lx = vfStartX, ly = vfStartY;
+      clearTimeout(longPressTimer);
+      longPressTimer = setTimeout(() => {
+        vfLongFired = true;
+        haptic(16);
+        triggerFocus(lx, ly, true);
+      }, 520);
     }
   }, { passive: true });
+
   viewfinder.addEventListener("touchmove", (e) => {
     if (e.touches.length === 2 && vfPinchDist > 0) {
       e.preventDefault();
+      clearTimeout(longPressTimer);
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-      const next = Math.max(0.5, Math.min(2.5, vfPinchZoom * (d / vfPinchDist)));
-      applyHardwareZoomIfPossible(next);
-      updateZoomReadout();
+      applyZoom(vfPinchZoom * (d / vfPinchDist));
       renderNow();
-      zoomBadge.hidden = false;
-      zoomBadge.textContent = `${state.zoomFactor.toFixed(1)}x`;
-      clearTimeout(zoomTimeout); zoomTimeout = setTimeout(() => { zoomBadge.hidden = true; }, 1100);
       return;
     }
-    if (e.touches.length === 1 && focusActive) {
+    if (e.touches.length === 1) {
+      const dx = e.touches[0].clientX - vfStartX;
       const dy = e.touches[0].clientY - vfStartY;
-      if (Math.abs(dy) > 8) {
+      if (Math.hypot(dx, dy) > 8) clearTimeout(longPressTimer);
+      if (focusActive && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
         e.preventDefault();
-        vfDragging = true;
+        vfDraggingEV = true;
         focusControl.classList.add("adjusting");
         state.spotEV = Math.max(-2.0, Math.min(2.0, Math.round((vfStartEV + (-dy / 160) * 3.0) * 10) / 10));
         updateSpotEVVisual();
@@ -1370,39 +1087,51 @@
       }
     }
   }, { passive: false });
+
   viewfinder.addEventListener("touchend", (e) => {
-    if (zoomPillBar.contains(e.target)) return;
+    clearTimeout(longPressTimer);
+    if (filterStripWrap.contains(e.target) || cameraStatus.contains(e.target)) return;
     if (e.touches.length < 2) vfPinchDist = 0;
-    if (vfDragging) { vfDragging = false; focusControl.classList.remove("adjusting"); return; }
-    if (e.changedTouches.length === 1 && !cameraStatus.contains(e.target)) {
-      triggerFocus(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    if (vfDraggingEV) { vfDraggingEV = false; focusControl.classList.remove("adjusting"); return; }
+    if (vfLongFired) return;
+    if (e.changedTouches.length === 1) {
+      const dx = e.changedTouches[0].clientX - vfStartX;
+      const dy = e.changedTouches[0].clientY - vfStartY;
+      if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.4 && !state.isRecording) {
+        const cur = MODES.indexOf(state.mode);
+        const next = dx < 0 ? Math.min(MODES.length - 1, cur + 1) : Math.max(0, cur - 1);
+        setMode(MODES[next]);
+        return;
+      }
+      triggerFocus(e.changedTouches[0].clientX, e.changedTouches[0].clientY, false);
     }
   }, { passive: true });
+
   viewfinder.addEventListener("wheel", (e) => {
     e.preventDefault();
-    const next = Math.max(0.5, Math.min(2.5, state.zoomFactor - e.deltaY * 0.002));
-    applyHardwareZoomIfPossible(next);
-    updateZoomReadout();
+    applyZoom(state.zoomFactor - e.deltaY * 0.003);
     renderNow();
-    zoomBadge.hidden = false;
-    zoomBadge.textContent = `${state.zoomFactor.toFixed(1)}x`;
-    clearTimeout(zoomTimeout); zoomTimeout = setTimeout(() => { zoomBadge.hidden = true; }, 1100);
   }, { passive: false });
+
   viewfinder.addEventListener("click", (e) => {
     if (Date.now() - vfLastTouchMs < 600) return;
-    if (zoomPillBar.contains(e.target) || cameraStatus.contains(e.target)) return;
-    triggerFocus(e.clientX, e.clientY);
+    if (filterStripWrap.contains(e.target) || cameraStatus.contains(e.target)) return;
+    state.subMenu = null;
+    triggerFocus(e.clientX, e.clientY, false);
   });
+
   sampleImg.addEventListener("load", () => { if (state.sampleMode) renderNow(); });
-
   window.addEventListener("resize", layoutViewfinder);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); else if (!state.sampleMode) initCamera(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopCamera();
+    else if (!state.sampleMode) initCamera();
+  });
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeSheets(); closeViewer(); }
+    if (e.key === "Escape") { state.subMenu = null; state.filterOpen = false; closeViewer(); syncUI(); }
   });
 
-  // Boot AM Cam
-  buildCameraDrawer();
+  // Boot iPhone 6s Camera
+  buildFilterStrip();
   syncUI();
   requestAnimationFrame(layoutViewfinder);
   loadGallery();
