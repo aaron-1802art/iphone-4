@@ -1,25 +1,17 @@
 import UIKit
 
-/// Crisp lightning-bolt flash icon matching the top-left control in the reference video.
+/// Authentic iOS 9-era lightning-bolt flash icon (#FFD60A when On, crisp white otherwise).
 final class FlashIconView: UIView {
     enum Mode: CaseIterable {
         case auto
         case on
         case off
 
-        var next: Mode {
-            switch self {
-            case .auto: return .on
-            case .on: return .off
-            case .off: return .auto
-            }
-        }
-
         var labelText: String {
             switch self {
-            case .auto: return "AUTO"
-            case .on: return "ON"
-            case .off: return "OFF"
+            case .auto: return "Auto"
+            case .on: return "On"
+            case .off: return "Off"
             }
         }
     }
@@ -28,8 +20,7 @@ final class FlashIconView: UIView {
         didSet { setNeedsDisplay() }
     }
 
-    private let coolWhite = UIColor(red: 0.90, green: 0.96, blue: 0.99, alpha: 1.0)
-    private let cyanAccent = UIColor(red: 0.39, green: 0.82, blue: 1.0, alpha: 1.0)
+    private let iosYellow = UIColor(red: 1.0, green: 0.84, blue: 0.04, alpha: 1.0)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -45,13 +36,11 @@ final class FlashIconView: UIView {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         ctx.clear(rect)
 
-        let iconColor: UIColor = (mode == .on) ? cyanAccent : coolWhite.withAlphaComponent(mode == .off ? 0.45 : 1.0)
+        let iconColor: UIColor = (mode == .on) ? iosYellow : UIColor.white.withAlphaComponent(mode == .off ? 0.70 : 1.0)
         iconColor.setFill()
-        iconColor.setStroke()
 
-        // Classic slender lightning bolt centered in rect
         let w = min(rect.width, 16)
-        let h = min(rect.height, 20)
+        let h = min(rect.height, 21)
         let ox = (rect.width - w) * 0.5
         let oy = (rect.height - h) * 0.5
 
@@ -66,23 +55,27 @@ final class FlashIconView: UIView {
         bolt.fill()
 
         if mode == .off {
+            let gap = UIBezierPath()
+            gap.lineWidth = 3.2
+            gap.lineCapStyle = .round
+            gap.move(to: CGPoint(x: ox + w * 0.06, y: oy + h * 0.14))
+            gap.addLine(to: CGPoint(x: ox + w * 0.94, y: oy + h * 0.86))
+            UIColor.black.setStroke()
+            gap.stroke()
+
             let slash = UIBezierPath()
-            slash.lineWidth = 1.4
+            slash.lineWidth = 1.5
             slash.lineCapStyle = .round
-            slash.move(to: CGPoint(x: ox + w * 0.12, y: oy + h * 0.15))
-            slash.addLine(to: CGPoint(x: ox + w * 0.88, y: oy + h * 0.85))
-            coolWhite.withAlphaComponent(0.75).setStroke()
+            slash.move(to: CGPoint(x: ox + w * 0.06, y: oy + h * 0.14))
+            slash.addLine(to: CGPoint(x: ox + w * 0.94, y: oy + h * 0.86))
+            UIColor.white.withAlphaComponent(0.85).setStroke()
             slash.stroke()
         }
     }
 }
 
-/// Classic camera-outline + dual-curved-arrows switch icon matching the top-right control.
+/// Minimal iOS 9 camera-outline + dual-curved-arrows flip icon.
 final class CameraSwitchIconView: UIView {
-    var tintColorOverride: UIColor = UIColor(red: 0.90, green: 0.96, blue: 0.99, alpha: 1.0) {
-        didSet { setNeedsDisplay() }
-    }
-
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
@@ -97,25 +90,23 @@ final class CameraSwitchIconView: UIView {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         ctx.clear(rect)
 
-        tintColorOverride.setStroke()
-        tintColorOverride.setFill()
+        UIColor.white.setStroke()
 
-        let w: CGFloat = 22
-        let h: CGFloat = 16
+        let w: CGFloat = 28
+        let h: CGFloat = 21
         let ox = (rect.width - w) * 0.5
         let oy = (rect.height - h) * 0.5
 
-        // Camera body with top prism bump
         let body = UIBezierPath()
-        body.lineWidth = 1.25
+        body.lineWidth = 1.5
         body.lineJoinStyle = .round
         body.lineCapStyle = .round
 
-        let topY = oy + 3.0
+        let topY = oy + 4.0
         let botY = oy + h
         let leftX = ox
         let rightX = ox + w
-        let r: CGFloat = 2.2
+        let r: CGFloat = 3.0
 
         body.move(to: CGPoint(x: leftX + r, y: topY))
         body.addLine(to: CGPoint(x: ox + w * 0.30, y: topY))
@@ -132,48 +123,33 @@ final class CameraSwitchIconView: UIView {
         body.addQuadCurve(to: CGPoint(x: leftX + r, y: topY), controlPoint: CGPoint(x: leftX, y: topY))
         body.stroke()
 
-        // Two opposing curved arrows inside camera body
         let center = CGPoint(x: ox + w * 0.5, y: oy + h * 0.60)
-        let arcR: CGFloat = 4.0
+        let arcR: CGFloat = 5.0
 
-        let topArc = UIBezierPath(
-            arcCenter: center,
-            radius: arcR,
-            startAngle: .pi * 1.12,
-            endAngle: .pi * 1.88,
-            clockwise: true
-        )
-        topArc.lineWidth = 1.2
+        let topArc = UIBezierPath(arcCenter: center, radius: arcR, startAngle: .pi * 1.12, endAngle: .pi * 1.88, clockwise: true)
+        topArc.lineWidth = 1.4
         topArc.lineCapStyle = .round
         topArc.stroke()
 
-        // Top-right arrowhead
         let topTip = CGPoint(x: center.x + arcR * cos(.pi * 1.88), y: center.y + arcR * sin(.pi * 1.88))
         let topArrow = UIBezierPath()
-        topArrow.lineWidth = 1.1
-        topArrow.move(to: CGPoint(x: topTip.x - 2.3, y: topTip.y - 0.3))
+        topArrow.lineWidth = 1.3
+        topArrow.move(to: CGPoint(x: topTip.x - 2.6, y: topTip.y - 0.4))
         topArrow.addLine(to: topTip)
-        topArrow.addLine(to: CGPoint(x: topTip.x + 0.5, y: topTip.y - 2.3))
+        topArrow.addLine(to: CGPoint(x: topTip.x + 0.5, y: topTip.y - 2.6))
         topArrow.stroke()
 
-        let botArc = UIBezierPath(
-            arcCenter: center,
-            radius: arcR,
-            startAngle: .pi * 0.12,
-            endAngle: .pi * 0.88,
-            clockwise: true
-        )
-        botArc.lineWidth = 1.2
+        let botArc = UIBezierPath(arcCenter: center, radius: arcR, startAngle: .pi * 0.12, endAngle: .pi * 0.88, clockwise: true)
+        botArc.lineWidth = 1.4
         botArc.lineCapStyle = .round
         botArc.stroke()
 
-        // Bottom-left arrowhead
         let botTip = CGPoint(x: center.x + arcR * cos(.pi * 0.88), y: center.y + arcR * sin(.pi * 0.88))
         let botArrow = UIBezierPath()
-        botArrow.lineWidth = 1.1
-        botArrow.move(to: CGPoint(x: botTip.x + 2.3, y: botTip.y + 0.3))
+        botArrow.lineWidth = 1.3
+        botArrow.move(to: CGPoint(x: botTip.x + 2.6, y: botTip.y + 0.4))
         botArrow.addLine(to: botTip)
-        botArrow.addLine(to: CGPoint(x: botTip.x - 0.5, y: botTip.y + 2.3))
+        botArrow.addLine(to: CGPoint(x: botTip.x - 0.5, y: botTip.y + 2.6))
         botArrow.stroke()
     }
 }

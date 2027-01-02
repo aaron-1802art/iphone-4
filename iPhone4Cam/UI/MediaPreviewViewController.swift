@@ -1,14 +1,16 @@
-import AVKit
 import Photos
 import UIKit
 
-/// Classic minimal quick-preview modal when tapping the bottom-left Camera Roll thumbnail.
-final class MediaPreviewViewController: UIViewController {
+/// Clean full-screen iOS 9-style photo viewer for inspecting, sharing, or deleting the latest capture.
+final class MediaPreviewViewController: UIViewController, UIScrollViewDelegate {
+    var onAssetDeleted: (() -> Void)?
+
     private let asset: PHAsset?
     private let fallbackImage: UIImage?
+    private let iosYellow = UIColor(red: 1.0, green: 0.84, blue: 0.04, alpha: 1.0)
 
+    private let scrollView = UIScrollView()
     private let imageView = UIImageView()
-    private var playerController: AVPlayerViewController?
 
     init(asset: PHAsset?, fallbackImage: UIImage?) {
         self.asset = asset
@@ -26,83 +28,143 @@ final class MediaPreviewViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
 
+        scrollView.delegate = self
+        scrollView.minimumZoomScale = 1.0
+        scrollView.maximumZoomScale = 4.0
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scrollView)
+
         imageView.contentMode = .scaleAspectFit
         imageView.image = fallbackImage
         imageView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(imageView)
+        scrollView.addSubview(imageView)
 
         let topBar = UIView()
-        topBar.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        topBar.backgroundColor = UIColor.black.withAlphaComponent(0.75)
         topBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(topBar)
 
         let doneButton = UIButton(type: .system)
         doneButton.setTitle("Done", for: .normal)
-        doneButton.setTitleColor(UIColor(red: 0.39, green: 0.82, blue: 1.0, alpha: 1.0), for: .normal)
-        doneButton.titleLabel?.font = UIFont.systemFont(ofSize: 15, weight: .medium)
+        doneButton.setTitleColor(iosYellow, for: .normal)
+        doneButton.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .medium)
         doneButton.addTarget(self, action: #selector(dismissSelf), for: .touchUpInside)
         doneButton.translatesAutoresizingMaskIntoConstraints = false
         topBar.addSubview(doneButton)
 
+        let bottomBar = UIView()
+        bottomBar.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        bottomBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bottomBar)
+
+        let shareButton = UIButton(type: .system)
+        shareButton.setImage(UIImage(systemName: "square.and.arrow.up"), for: .normal)
+        shareButton.tintColor = .white
+        shareButton.addTarget(self, action: #selector(sharePhoto), for: .touchUpInside)
+        shareButton.translatesAutoresizingMaskIntoConstraints = false
+        bottomBar.addSubview(shareButton)
+
+        let deleteButton = UIButton(type: .system)
+        deleteButton.setImage(UIImage(systemName: "trash"), for: .normal)
+        deleteButton.tintColor = .white
+        deleteButton.addTarget(self, action: #selector(confirmDelete), for: .touchUpInside)
+        deleteButton.translatesAutoresizingMaskIntoConstraints = false
+        bottomBar.addSubview(deleteButton)
+
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: view.topAnchor),
-            imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            imageView.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+            imageView.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor),
+            imageView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            imageView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            imageView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
 
             topBar.topAnchor.constraint(equalTo: view.topAnchor),
             topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            topBar.heightAnchor.constraint(equalToConstant: 52),
+            topBar.bottomAnchor.constraint(equalTo: safe.topAnchor, constant: 48),
 
-            doneButton.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -16),
-            doneButton.centerYAnchor.constraint(equalTo: topBar.centerYAnchor)
+            doneButton.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 16),
+            doneButton.bottomAnchor.constraint(equalTo: topBar.bottomAnchor, constant: -10),
+
+            bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bottomBar.topAnchor.constraint(equalTo: safe.bottomAnchor, constant: -50),
+
+            shareButton.leadingAnchor.constraint(equalTo: bottomBar.leadingAnchor, constant: 24),
+            shareButton.topAnchor.constraint(equalTo: bottomBar.topAnchor, constant: 10),
+            shareButton.widthAnchor.constraint(equalToConstant: 44),
+            shareButton.heightAnchor.constraint(equalToConstant: 34),
+
+            deleteButton.trailingAnchor.constraint(equalTo: bottomBar.trailingAnchor, constant: -24),
+            deleteButton.topAnchor.constraint(equalTo: bottomBar.topAnchor, constant: 10),
+            deleteButton.widthAnchor.constraint(equalToConstant: 44),
+            deleteButton.heightAnchor.constraint(equalToConstant: 34)
         ])
 
-        loadFullMedia()
+        deleteButton.isEnabled = (asset != nil)
+        deleteButton.alpha = (asset != nil) ? 1.0 : 0.35
+
+        loadFullImage()
     }
 
-    private func loadFullMedia() {
-        guard let asset else { return }
-        if asset.mediaType == .video {
-            let options = PHVideoRequestOptions()
-            options.isNetworkAccessAllowed = true
-            PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { [weak self] item, _ in
-                guard let self, let item else { return }
-                DispatchQueue.main.async {
-                    let player = AVPlayer(playerItem: item)
-                    let avVC = AVPlayerViewController()
-                    avVC.player = player
-                    self.addChild(avVC)
-                    avVC.view.frame = self.view.bounds
-                    avVC.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                    self.view.insertSubview(avVC.view, at: 0)
-                    avVC.didMove(toParent: self)
-                    self.imageView.isHidden = true
-                    self.playerController = avVC
-                    player.play()
-                }
-            }
-        } else {
-            let options = PHImageRequestOptions()
-            options.deliveryMode = .highQualityFormat
-            options.isNetworkAccessAllowed = true
-            PHImageManager.default().requestImage(
-                for: asset,
-                targetSize: PHImageManagerMaximumSize,
-                contentMode: .aspectFit,
-                options: options
-            ) { [weak self] image, _ in
-                guard let image else { return }
-                DispatchQueue.main.async {
-                    self?.imageView.image = image
-                }
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        imageView
+    }
+
+    private func loadFullImage() {
+        guard let asset, asset.mediaType == .image else { return }
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .highQualityFormat
+        options.isNetworkAccessAllowed = true
+        PHImageManager.default().requestImage(
+            for: asset,
+            targetSize: PHImageManagerMaximumSize,
+            contentMode: .aspectFit,
+            options: options
+        ) { [weak self] image, _ in
+            guard let image else { return }
+            DispatchQueue.main.async {
+                self?.imageView.image = image
             }
         }
     }
 
+    @objc private func sharePhoto() {
+        guard let image = imageView.image else { return }
+        let vc = UIActivityViewController(activityItems: [image], applicationActivities: nil)
+        present(vc, animated: true)
+    }
+
+    @objc private func confirmDelete() {
+        guard let asset else { return }
+        let alert = UIAlertController(title: "Delete Photo?", message: "This will remove the photo from your Photos library.", preferredStyle: .actionSheet)
+        alert.addAction(UIAlertAction(title: "Delete Photo", style: .destructive) { [weak self] _ in
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.deleteAssets([asset] as NSArray)
+            }) { success, _ in
+                DispatchQueue.main.async {
+                    if success {
+                        self?.onAssetDeleted?()
+                        self?.dismiss(animated: true)
+                    }
+                }
+            }
+        })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
+
     @objc private func dismissSelf() {
-        playerController?.player?.pause()
         dismiss(animated: true)
     }
 }

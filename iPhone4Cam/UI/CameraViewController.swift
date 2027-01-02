@@ -1,77 +1,96 @@
 import AVFoundation
+import CoreImage
 import Photos
 import UIKit
 
+/// Minimal, distraction-free iOS 9-style camera interface recreating the 2015 iPhone 6s
+/// photography experience on iPhone 15 hardware.
+/// Zero filter menus, zero LUT menus, zero beauty controls, zero glass clutter.
 final class CameraViewController: UIViewController {
-    // MARK: - Core Services
+    // MARK: - Core Camera
     private let cameraController = CameraController()
-    private let soundEngine = VintageSoundEngine.shared
+    private let impactLight = UIImpactFeedbackGenerator(style: .light)
+    private let impactMedium = UIImpactFeedbackGenerator(style: .medium)
 
-    // MARK: - 3:2 iPhone 4 Stage
-    private let stageView = UIView()
-    private var stageWidthConstraint: NSLayoutConstraint!
-    private var stageHeightConstraint: NSLayoutConstraint!
+    private let iosYellow = UIColor(red: 1.0, green: 0.84, blue: 0.04, alpha: 1.0)
 
-    // MARK: - Top Bar
+    // MARK: - Top Black Bar (44pt)
     private let topBar = UIView()
-    private var topBarHeightConstraint: NSLayoutConstraint!
+    private let topDefaultRow = UIView()
     private let flashButton = UIButton(type: .custom)
     private let flashIcon = FlashIconView()
-    private let flashModeBadge = UILabel()
+    private let hdrButton = UIButton(type: .system)
+    private let evResetButton = UIButton(type: .system)
+
+    private let topSubRow = UIView()
+    private let topSubIconContainer = UIView()
+    private let topSubStack = UIStackView()
+
+    // MARK: - Live Processed Preview (4:3 Photo Frame)
+    private let previewRegion = UIView()
+    private let viewfinderContainer = UIView()
+    private let previewView = ProcessedPreviewView(frame: .zero, device: nil)
+    private let shutterBlinkView = UIView()
+    private let focusReticle = FocusReticleView()
+    private let lockBanner = UILabel()
+    private let interruptedBanner = UILabel()
+
+    // Minimal Zoom Control (1x / 2x pill + live readout while pinching)
+    private let zoomPill = UIView()
+    private let zoom1xButton = UIButton(type: .system)
+    private let zoom2xButton = UIButton(type: .system)
+    private let zoomReadoutLabel = UILabel()
+    private var zoomReadoutHideWork: DispatchWorkItem?
+
+    // Permission denied notice (never fakes camera activation)
+    private let permissionView = UIView()
+    private let permissionLabel = UILabel()
+    private let settingsButton = UIButton(type: .system)
+
+    // MARK: - Bottom Black Bar
+    private let bottomBar = UIView()
+    private let photoLabel = UILabel()
+    private let thumbnailButton = UIButton(type: .custom)
+    private let shutterButton = ShutterButton()
     private let switchButton = UIButton(type: .custom)
     private let switchIcon = CameraSwitchIconView()
-    private let timerLabel = UILabel()
-    private let recordingDot = UIView()
 
-    // MARK: - Viewfinder
-    private let viewfinderContainer = UIView()
-    private var previewLayer: AVCaptureVideoPreviewLayer?
-    private let shutterBlinkView = UIView()
-    private let topSquareMask = UIView()
-    private let bottomSquareMask = UIView()
-    private var topMaskHeightConstraint: NSLayoutConstraint!
-    private var bottomMaskHeightConstraint: NSLayoutConstraint!
-    private let focusReticle = FocusReticleView(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
-    private let zoomBadgeLabel = UILabel()
-    private var zoomHideWorkItem: DispatchWorkItem?
+    // MARK: - Gesture & Session State
+    private var openSubMenu: SubMenu?
+    private enum SubMenu { case flash, hdr }
 
-    // MARK: - Bottom Bar
-    private let bottomBar = UIView()
-    private var bottomBarHeightConstraint: NSLayoutConstraint!
-    private let modeSelector = ModeSelectorView()
-    private let shutterButton = ShutterButton()
-    private let thumbnailButton = UIButton(type: .custom)
-    private var shutterSizeConstraint: NSLayoutConstraint!
-
-    // MARK: - State
-    private var currentMode: CaptureMode = .video
-    private var recordingTimer: Timer?
-    private var recordingStartDate: Date?
+    private var initialPinchZoom: CGFloat = 1.0
+    private var panStartEV: Float = 0.0
+    private var isAdjustingEV = false
     private var latestAsset: PHAsset?
     private var latestImage: UIImage?
-    private var initialPinchZoom: CGFloat = 1.0
-
-    private let coolCyanWhite = UIColor(red: 0.91, green: 0.96, blue: 1.0, alpha: 1.0)
-    private let cyanAccent = UIColor(red: 0.39, green: 0.82, blue: 1.0, alpha: 1.0)
-    private let deepNavyBlack = UIColor(red: 0.02, green: 0.035, blue: 0.075, alpha: 1.0)
+    private var activeCameraPoint: CGPoint?
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
 
+    // MARK: - Lifecycle
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
         cameraController.delegate = self
 
-        buildHierarchy()
+        buildLayout()
         setupGestures()
-        updateUIForMode(.video, animated: false)
+        updateTopBarState()
+        updateZoomButtons(for: 1.0)
+        registerAppLifecycleObservers()
 
-        cameraController.startSessionIfAuthorized { [weak self] running in
+        impactLight.prepare()
+        impactMedium.prepare()
+
+        cameraController.startSessionIfAuthorized { [weak self] status, running in
             guard let self else { return }
-            if running {
-                self.attachPreviewLayer()
+            if status == .denied || status == .restricted {
+                self.permissionView.isHidden = false
+            } else if running {
+                self.permissionView.isHidden = true
             }
         }
 
@@ -82,26 +101,40 @@ final class CameraViewController: UIViewController {
         }
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        layoutStageFor3By2()
-        previewLayer?.frame = viewfinderContainer.bounds
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
-    // MARK: - Layout & Construction
-    private func buildHierarchy() {
-        stageView.backgroundColor = .black
-        stageView.clipsToBounds = true
-        stageView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stageView)
+    // MARK: - Layout
+    private func buildLayout() {
+        topBar.backgroundColor = .black
+        topBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(topBar)
 
-        stageWidthConstraint = stageView.widthAnchor.constraint(equalToConstant: 320)
-        stageHeightConstraint = stageView.heightAnchor.constraint(equalToConstant: 480)
+        previewRegion.backgroundColor = .black
+        previewRegion.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(previewRegion)
+
+        bottomBar.backgroundColor = .black
+        bottomBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bottomBar)
+
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            stageView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            stageView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stageWidthConstraint,
-            stageHeightConstraint
+            topBar.topAnchor.constraint(equalTo: safe.topAnchor),
+            topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            topBar.heightAnchor.constraint(equalToConstant: 44),
+
+            bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomBar.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            bottomBar.heightAnchor.constraint(equalToConstant: 128),
+
+            previewRegion.topAnchor.constraint(equalTo: topBar.bottomAnchor),
+            previewRegion.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            previewRegion.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            previewRegion.bottomAnchor.constraint(equalTo: bottomBar.topAnchor)
         ])
 
         buildTopBar()
@@ -110,105 +143,112 @@ final class CameraViewController: UIViewController {
     }
 
     private func buildTopBar() {
-        topBar.backgroundColor = .black
-        topBar.translatesAutoresizingMaskIntoConstraints = false
-        stageView.addSubview(topBar)
+        topDefaultRow.translatesAutoresizingMaskIntoConstraints = false
+        topBar.addSubview(topDefaultRow)
 
-        topBarHeightConstraint = topBar.heightAnchor.constraint(equalToConstant: 44)
+        topSubRow.isHidden = true
+        topSubRow.translatesAutoresizingMaskIntoConstraints = false
+        topBar.addSubview(topSubRow)
+
         NSLayoutConstraint.activate([
-            topBar.topAnchor.constraint(equalTo: stageView.topAnchor),
-            topBar.leadingAnchor.constraint(equalTo: stageView.leadingAnchor),
-            topBar.trailingAnchor.constraint(equalTo: stageView.trailingAnchor),
-            topBarHeightConstraint
+            topDefaultRow.topAnchor.constraint(equalTo: topBar.topAnchor),
+            topDefaultRow.leadingAnchor.constraint(equalTo: topBar.leadingAnchor),
+            topDefaultRow.trailingAnchor.constraint(equalTo: topBar.trailingAnchor),
+            topDefaultRow.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
+
+            topSubRow.topAnchor.constraint(equalTo: topBar.topAnchor),
+            topSubRow.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 16),
+            topSubRow.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -16),
+            topSubRow.bottomAnchor.constraint(equalTo: topBar.bottomAnchor)
         ])
 
-        // Flash button (top-left)
+        // Flash control (top-left)
+        flashButton.accessibilityLabel = "Flash"
         flashButton.translatesAutoresizingMaskIntoConstraints = false
         flashButton.addTarget(self, action: #selector(handleFlashTap), for: .touchUpInside)
-        topBar.addSubview(flashButton)
+        topDefaultRow.addSubview(flashButton)
 
         flashIcon.translatesAutoresizingMaskIntoConstraints = false
         flashButton.addSubview(flashIcon)
 
-        flashModeBadge.font = UIFont.systemFont(ofSize: 8.5, weight: .medium)
-        flashModeBadge.textColor = cyanAccent
-        flashModeBadge.alpha = 0
-        flashModeBadge.translatesAutoresizingMaskIntoConstraints = false
-        flashButton.addSubview(flashModeBadge)
+        // HDR Auto/Off control (top-center)
+        hdrButton.setTitle("HDR", for: .normal)
+        hdrButton.titleLabel?.font = UIFont.systemFont(ofSize: 13.5, weight: .medium)
+        hdrButton.setTitleColor(.white, for: .normal)
+        hdrButton.translatesAutoresizingMaskIntoConstraints = false
+        hdrButton.addTarget(self, action: #selector(handleHDRTap), for: .touchUpInside)
+        topDefaultRow.addSubview(hdrButton)
 
-        // Digital timer (center)
-        timerLabel.text = "00:00:00"
-        timerLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 16.5, weight: .light)
-        timerLabel.textColor = coolCyanWhite
-        timerLabel.textAlignment = .center
-        timerLabel.translatesAutoresizingMaskIntoConstraints = false
-        topBar.addSubview(timerLabel)
+        // Exposure compensation reset pill (visible only when non-zero)
+        evResetButton.titleLabel?.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        evResetButton.setTitleColor(.black, for: .normal)
+        evResetButton.backgroundColor = iosYellow
+        evResetButton.layer.cornerRadius = 3
+        evResetButton.contentEdgeInsets = UIEdgeInsets(top: 3, left: 7, bottom: 3, right: 7)
+        evResetButton.isHidden = true
+        evResetButton.accessibilityLabel = "Reset exposure"
+        evResetButton.translatesAutoresizingMaskIntoConstraints = false
+        evResetButton.addTarget(self, action: #selector(handleEVResetTap), for: .touchUpInside)
+        topDefaultRow.addSubview(evResetButton)
 
-        // Recording red dot immediately left of timer
-        recordingDot.backgroundColor = UIColor(red: 1.0, green: 0.176, blue: 0.333, alpha: 1.0)
-        recordingDot.layer.cornerRadius = 3
-        recordingDot.alpha = 0
-        recordingDot.translatesAutoresizingMaskIntoConstraints = false
-        topBar.addSubview(recordingDot)
+        // Inline expanding iOS 9 sub-menu row
+        topSubIconContainer.translatesAutoresizingMaskIntoConstraints = false
+        topSubRow.addSubview(topSubIconContainer)
 
-        // Camera switch button (top-right)
-        switchButton.translatesAutoresizingMaskIntoConstraints = false
-        switchButton.addTarget(self, action: #selector(handleSwitchCameraTap), for: .touchUpInside)
-        topBar.addSubview(switchButton)
-
-        switchIcon.translatesAutoresizingMaskIntoConstraints = false
-        switchButton.addSubview(switchIcon)
+        topSubStack.axis = .horizontal
+        topSubStack.distribution = .equalCentering
+        topSubStack.alignment = .center
+        topSubStack.translatesAutoresizingMaskIntoConstraints = false
+        topSubRow.addSubview(topSubStack)
 
         NSLayoutConstraint.activate([
-            flashButton.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 8),
-            flashButton.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+            flashButton.leadingAnchor.constraint(equalTo: topDefaultRow.leadingAnchor, constant: 12),
+            flashButton.centerYAnchor.constraint(equalTo: topDefaultRow.centerYAnchor),
             flashButton.widthAnchor.constraint(equalToConstant: 44),
-            flashButton.heightAnchor.constraint(equalToConstant: 36),
+            flashButton.heightAnchor.constraint(equalToConstant: 40),
 
-            flashIcon.leadingAnchor.constraint(equalTo: flashButton.leadingAnchor, constant: 6),
+            flashIcon.centerXAnchor.constraint(equalTo: flashButton.centerXAnchor),
             flashIcon.centerYAnchor.constraint(equalTo: flashButton.centerYAnchor),
-            flashIcon.widthAnchor.constraint(equalToConstant: 16),
-            flashIcon.heightAnchor.constraint(equalToConstant: 20),
+            flashIcon.widthAnchor.constraint(equalToConstant: 20),
+            flashIcon.heightAnchor.constraint(equalToConstant: 24),
 
-            flashModeBadge.leadingAnchor.constraint(equalTo: flashIcon.trailingAnchor, constant: 2),
-            flashModeBadge.centerYAnchor.constraint(equalTo: flashButton.centerYAnchor),
+            hdrButton.centerXAnchor.constraint(equalTo: topDefaultRow.centerXAnchor),
+            hdrButton.centerYAnchor.constraint(equalTo: topDefaultRow.centerYAnchor),
+            hdrButton.heightAnchor.constraint(equalToConstant: 36),
 
-            timerLabel.centerXAnchor.constraint(equalTo: topBar.centerXAnchor),
-            timerLabel.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+            evResetButton.trailingAnchor.constraint(equalTo: topDefaultRow.trailingAnchor, constant: -14),
+            evResetButton.centerYAnchor.constraint(equalTo: topDefaultRow.centerYAnchor),
 
-            recordingDot.trailingAnchor.constraint(equalTo: timerLabel.leadingAnchor, constant: -6),
-            recordingDot.centerYAnchor.constraint(equalTo: timerLabel.centerYAnchor),
-            recordingDot.widthAnchor.constraint(equalToConstant: 6),
-            recordingDot.heightAnchor.constraint(equalToConstant: 6),
+            topSubIconContainer.leadingAnchor.constraint(equalTo: topSubRow.leadingAnchor),
+            topSubIconContainer.centerYAnchor.constraint(equalTo: topSubRow.centerYAnchor),
+            topSubIconContainer.widthAnchor.constraint(equalToConstant: 28),
+            topSubIconContainer.heightAnchor.constraint(equalToConstant: 28),
 
-            switchButton.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -8),
-            switchButton.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-            switchButton.widthAnchor.constraint(equalToConstant: 44),
-            switchButton.heightAnchor.constraint(equalToConstant: 36),
-
-            switchIcon.centerXAnchor.constraint(equalTo: switchButton.centerXAnchor),
-            switchIcon.centerYAnchor.constraint(equalTo: switchButton.centerYAnchor),
-            switchIcon.widthAnchor.constraint(equalToConstant: 24),
-            switchIcon.heightAnchor.constraint(equalToConstant: 18)
+            topSubStack.leadingAnchor.constraint(equalTo: topSubIconContainer.trailingAnchor, constant: 24),
+            topSubStack.trailingAnchor.constraint(equalTo: topSubRow.trailingAnchor, constant: -20),
+            topSubStack.centerYAnchor.constraint(equalTo: topSubRow.centerYAnchor)
         ])
     }
 
     private func buildViewfinder() {
-        viewfinderContainer.backgroundColor = deepNavyBlack
+        viewfinderContainer.backgroundColor = .black
         viewfinderContainer.clipsToBounds = true
         viewfinderContainer.translatesAutoresizingMaskIntoConstraints = false
-        stageView.addSubview(viewfinderContainer)
+        previewRegion.addSubview(viewfinderContainer)
 
-        topSquareMask.backgroundColor = .black
-        topSquareMask.translatesAutoresizingMaskIntoConstraints = false
-        viewfinderContainer.addSubview(topSquareMask)
+        // Authentic 4:3 iPhone 6s live preview frame centered between black bars
+        let fourThree = viewfinderContainer.heightAnchor.constraint(equalTo: viewfinderContainer.widthAnchor, multiplier: 4.0 / 3.0)
+        fourThree.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            viewfinderContainer.centerXAnchor.constraint(equalTo: previewRegion.centerXAnchor),
+            viewfinderContainer.centerYAnchor.constraint(equalTo: previewRegion.centerYAnchor),
+            viewfinderContainer.widthAnchor.constraint(equalTo: previewRegion.widthAnchor),
+            viewfinderContainer.heightAnchor.constraint(lessThanOrEqualTo: previewRegion.heightAnchor),
+            fourThree
+        ])
 
-        bottomSquareMask.backgroundColor = .black
-        bottomSquareMask.translatesAutoresizingMaskIntoConstraints = false
-        viewfinderContainer.addSubview(bottomSquareMask)
-
-        topMaskHeightConstraint = topSquareMask.heightAnchor.constraint(equalToConstant: 0)
-        bottomMaskHeightConstraint = bottomSquareMask.heightAnchor.constraint(equalToConstant: 0)
+        previewView.translatesAutoresizingMaskIntoConstraints = false
+        viewfinderContainer.addSubview(previewView)
 
         shutterBlinkView.backgroundColor = .black
         shutterBlinkView.alpha = 0
@@ -218,330 +258,488 @@ final class CameraViewController: UIViewController {
 
         viewfinderContainer.addSubview(focusReticle)
 
-        zoomBadgeLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
-        zoomBadgeLabel.textColor = cyanAccent
-        zoomBadgeLabel.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-        zoomBadgeLabel.textAlignment = .center
-        zoomBadgeLabel.layer.cornerRadius = 8
-        zoomBadgeLabel.clipsToBounds = true
-        zoomBadgeLabel.alpha = 0
-        zoomBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
-        viewfinderContainer.addSubview(zoomBadgeLabel)
+        // Classic yellow AE/AF LOCK banner
+        lockBanner.text = "AE/AF LOCK"
+        lockBanner.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+        lockBanner.textColor = .black
+        lockBanner.backgroundColor = iosYellow
+        lockBanner.textAlignment = .center
+        lockBanner.layer.cornerRadius = 2.5
+        lockBanner.clipsToBounds = true
+        lockBanner.isHidden = true
+        lockBanner.translatesAutoresizingMaskIntoConstraints = false
+        viewfinderContainer.addSubview(lockBanner)
+
+        interruptedBanner.text = "Camera Paused"
+        interruptedBanner.font = UIFont.systemFont(ofSize: 12, weight: .medium)
+        interruptedBanner.textColor = .white
+        interruptedBanner.backgroundColor = UIColor.black.withAlphaComponent(0.68)
+        interruptedBanner.textAlignment = .center
+        interruptedBanner.layer.cornerRadius = 4
+        interruptedBanner.clipsToBounds = true
+        interruptedBanner.isHidden = true
+        interruptedBanner.translatesAutoresizingMaskIntoConstraints = false
+        viewfinderContainer.addSubview(interruptedBanner)
+
+        // Minimal 1x / 2x zoom pill
+        zoomPill.backgroundColor = UIColor.black.withAlphaComponent(0.46)
+        zoomPill.layer.cornerRadius = 15
+        zoomPill.translatesAutoresizingMaskIntoConstraints = false
+        viewfinderContainer.addSubview(zoomPill)
+
+        zoom1xButton.setTitle("1x", for: .normal)
+        zoom1xButton.titleLabel?.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        zoom1xButton.layer.cornerRadius = 12
+        zoom1xButton.translatesAutoresizingMaskIntoConstraints = false
+        zoom1xButton.addTarget(self, action: #selector(handleZoom1xTap), for: .touchUpInside)
+        zoomPill.addSubview(zoom1xButton)
+
+        zoom2xButton.setTitle("2x", for: .normal)
+        zoom2xButton.titleLabel?.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        zoom2xButton.layer.cornerRadius = 12
+        zoom2xButton.translatesAutoresizingMaskIntoConstraints = false
+        zoom2xButton.addTarget(self, action: #selector(handleZoom2xTap), for: .touchUpInside)
+        zoomPill.addSubview(zoom2xButton)
+
+        zoomReadoutLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        zoomReadoutLabel.textColor = iosYellow
+        zoomReadoutLabel.backgroundColor = UIColor.black.withAlphaComponent(0.62)
+        zoomReadoutLabel.textAlignment = .center
+        zoomReadoutLabel.layer.cornerRadius = 10
+        zoomReadoutLabel.clipsToBounds = true
+        zoomReadoutLabel.alpha = 0
+        zoomReadoutLabel.translatesAutoresizingMaskIntoConstraints = false
+        viewfinderContainer.addSubview(zoomReadoutLabel)
+
+        // Minimal permission-denied overlay with Open Settings action
+        permissionView.backgroundColor = UIColor.black.withAlphaComponent(0.92)
+        permissionView.isHidden = true
+        permissionView.translatesAutoresizingMaskIntoConstraints = false
+        viewfinderContainer.addSubview(permissionView)
+
+        permissionLabel.text = "Camera access is disabled.\nEnable it in Settings to take photos."
+        permissionLabel.font = UIFont.systemFont(ofSize: 14, weight: .regular)
+        permissionLabel.textColor = UIColor(white: 0.88, alpha: 1.0)
+        permissionLabel.textAlignment = .center
+        permissionLabel.numberOfLines = 0
+        permissionLabel.translatesAutoresizingMaskIntoConstraints = false
+        permissionView.addSubview(permissionLabel)
+
+        settingsButton.setTitle("Open Settings", for: .normal)
+        settingsButton.setTitleColor(iosYellow, for: .normal)
+        settingsButton.titleLabel?.font = UIFont.systemFont(ofSize: 15, weight: .medium)
+        settingsButton.addTarget(self, action: #selector(handleOpenSettings), for: .touchUpInside)
+        settingsButton.translatesAutoresizingMaskIntoConstraints = false
+        permissionView.addSubview(settingsButton)
 
         NSLayoutConstraint.activate([
-            viewfinderContainer.topAnchor.constraint(equalTo: topBar.bottomAnchor),
-            viewfinderContainer.leadingAnchor.constraint(equalTo: stageView.leadingAnchor),
-            viewfinderContainer.trailingAnchor.constraint(equalTo: stageView.trailingAnchor),
-
-            topSquareMask.topAnchor.constraint(equalTo: viewfinderContainer.topAnchor),
-            topSquareMask.leadingAnchor.constraint(equalTo: viewfinderContainer.leadingAnchor),
-            topSquareMask.trailingAnchor.constraint(equalTo: viewfinderContainer.trailingAnchor),
-            topMaskHeightConstraint,
-
-            bottomSquareMask.bottomAnchor.constraint(equalTo: viewfinderContainer.bottomAnchor),
-            bottomSquareMask.leadingAnchor.constraint(equalTo: viewfinderContainer.leadingAnchor),
-            bottomSquareMask.trailingAnchor.constraint(equalTo: viewfinderContainer.trailingAnchor),
-            bottomMaskHeightConstraint,
+            previewView.topAnchor.constraint(equalTo: viewfinderContainer.topAnchor),
+            previewView.leadingAnchor.constraint(equalTo: viewfinderContainer.leadingAnchor),
+            previewView.trailingAnchor.constraint(equalTo: viewfinderContainer.trailingAnchor),
+            previewView.bottomAnchor.constraint(equalTo: viewfinderContainer.bottomAnchor),
 
             shutterBlinkView.topAnchor.constraint(equalTo: viewfinderContainer.topAnchor),
             shutterBlinkView.leadingAnchor.constraint(equalTo: viewfinderContainer.leadingAnchor),
             shutterBlinkView.trailingAnchor.constraint(equalTo: viewfinderContainer.trailingAnchor),
             shutterBlinkView.bottomAnchor.constraint(equalTo: viewfinderContainer.bottomAnchor),
 
-            zoomBadgeLabel.bottomAnchor.constraint(equalTo: viewfinderContainer.bottomAnchor, constant: -10),
-            zoomBadgeLabel.centerXAnchor.constraint(equalTo: viewfinderContainer.centerXAnchor),
-            zoomBadgeLabel.widthAnchor.constraint(equalToConstant: 44),
-            zoomBadgeLabel.heightAnchor.constraint(equalToConstant: 18)
+            lockBanner.topAnchor.constraint(equalTo: viewfinderContainer.topAnchor, constant: 12),
+            lockBanner.centerXAnchor.constraint(equalTo: viewfinderContainer.centerXAnchor),
+            lockBanner.widthAnchor.constraint(equalToConstant: 86),
+            lockBanner.heightAnchor.constraint(equalToConstant: 20),
+
+            interruptedBanner.centerXAnchor.constraint(equalTo: viewfinderContainer.centerXAnchor),
+            interruptedBanner.centerYAnchor.constraint(equalTo: viewfinderContainer.centerYAnchor),
+            interruptedBanner.widthAnchor.constraint(equalToConstant: 132),
+            interruptedBanner.heightAnchor.constraint(equalToConstant: 28),
+
+            zoomPill.bottomAnchor.constraint(equalTo: viewfinderContainer.bottomAnchor, constant: -12),
+            zoomPill.centerXAnchor.constraint(equalTo: viewfinderContainer.centerXAnchor),
+            zoomPill.heightAnchor.constraint(equalToConstant: 30),
+
+            zoom1xButton.leadingAnchor.constraint(equalTo: zoomPill.leadingAnchor, constant: 3),
+            zoom1xButton.centerYAnchor.constraint(equalTo: zoomPill.centerYAnchor),
+            zoom1xButton.widthAnchor.constraint(equalToConstant: 32),
+            zoom1xButton.heightAnchor.constraint(equalToConstant: 24),
+
+            zoom2xButton.leadingAnchor.constraint(equalTo: zoom1xButton.trailingAnchor, constant: 2),
+            zoom2xButton.trailingAnchor.constraint(equalTo: zoomPill.trailingAnchor, constant: -3),
+            zoom2xButton.centerYAnchor.constraint(equalTo: zoomPill.centerYAnchor),
+            zoom2xButton.widthAnchor.constraint(equalToConstant: 32),
+            zoom2xButton.heightAnchor.constraint(equalToConstant: 24),
+
+            zoomReadoutLabel.bottomAnchor.constraint(equalTo: zoomPill.topAnchor, constant: -8),
+            zoomReadoutLabel.centerXAnchor.constraint(equalTo: viewfinderContainer.centerXAnchor),
+            zoomReadoutLabel.widthAnchor.constraint(equalToConstant: 46),
+            zoomReadoutLabel.heightAnchor.constraint(equalToConstant: 20),
+
+            permissionView.topAnchor.constraint(equalTo: viewfinderContainer.topAnchor),
+            permissionView.leadingAnchor.constraint(equalTo: viewfinderContainer.leadingAnchor),
+            permissionView.trailingAnchor.constraint(equalTo: viewfinderContainer.trailingAnchor),
+            permissionView.bottomAnchor.constraint(equalTo: viewfinderContainer.bottomAnchor),
+
+            permissionLabel.centerXAnchor.constraint(equalTo: permissionView.centerXAnchor),
+            permissionLabel.centerYAnchor.constraint(equalTo: permissionView.centerYAnchor, constant: -14),
+            permissionLabel.leadingAnchor.constraint(greaterThanOrEqualTo: permissionView.leadingAnchor, constant: 28),
+            permissionLabel.trailingAnchor.constraint(lessThanOrEqualTo: permissionView.trailingAnchor, constant: -28),
+
+            settingsButton.topAnchor.constraint(equalTo: permissionLabel.bottomAnchor, constant: 12),
+            settingsButton.centerXAnchor.constraint(equalTo: permissionView.centerXAnchor)
         ])
     }
 
     private func buildBottomBar() {
-        bottomBar.backgroundColor = .black
-        bottomBar.translatesAutoresizingMaskIntoConstraints = false
-        stageView.addSubview(bottomBar)
+        // Minimal iOS 9 centered "PHOTO" label
+        photoLabel.attributedText = NSAttributedString(
+            string: "PHOTO",
+            attributes: [
+                .font: UIFont.systemFont(ofSize: 12.5, weight: .medium),
+                .kern: 1.1,
+                .foregroundColor: iosYellow
+            ]
+        )
+        photoLabel.translatesAutoresizingMaskIntoConstraints = false
+        bottomBar.addSubview(photoLabel)
 
-        bottomBarHeightConstraint = bottomBar.heightAnchor.constraint(equalToConstant: 96)
-        NSLayoutConstraint.activate([
-            bottomBar.topAnchor.constraint(equalTo: viewfinderContainer.bottomAnchor),
-            bottomBar.leadingAnchor.constraint(equalTo: stageView.leadingAnchor),
-            bottomBar.trailingAnchor.constraint(equalTo: stageView.trailingAnchor),
-            bottomBar.bottomAnchor.constraint(equalTo: stageView.bottomAnchor),
-            bottomBarHeightConstraint
-        ])
-
-        modeSelector.translatesAutoresizingMaskIntoConstraints = false
-        modeSelector.onModeSelected = { [weak self] mode in
-            self?.switchToMode(mode, playSound: true)
-        }
-        bottomBar.addSubview(modeSelector)
-
-        shutterButton.translatesAutoresizingMaskIntoConstraints = false
-        shutterButton.addTarget(self, action: #selector(handleShutterTap), for: .touchUpInside)
-        bottomBar.addSubview(shutterButton)
-
+        // Gallery thumbnail (sharp 48x48 iOS 9 square)
         thumbnailButton.backgroundColor = UIColor(white: 0.12, alpha: 1.0)
-        thumbnailButton.layer.cornerRadius = 2.5
-        thumbnailButton.layer.borderWidth = 0.8
-        thumbnailButton.layer.borderColor = UIColor(white: 1.0, alpha: 0.25).cgColor
+        thumbnailButton.layer.cornerRadius = 3
+        thumbnailButton.layer.borderWidth = 0.5
+        thumbnailButton.layer.borderColor = UIColor(white: 1.0, alpha: 0.18).cgColor
         thumbnailButton.clipsToBounds = true
         thumbnailButton.imageView?.contentMode = .scaleAspectFill
+        thumbnailButton.accessibilityLabel = "Photos"
         thumbnailButton.translatesAutoresizingMaskIntoConstraints = false
         thumbnailButton.addTarget(self, action: #selector(handleThumbnailTap), for: .touchUpInside)
         bottomBar.addSubview(thumbnailButton)
 
-        shutterSizeConstraint = shutterButton.widthAnchor.constraint(equalToConstant: 58)
+        // Large circular iOS 9 shutter button
+        shutterButton.translatesAutoresizingMaskIntoConstraints = false
+        shutterButton.addTarget(self, action: #selector(handleShutterTap), for: .touchUpInside)
+        bottomBar.addSubview(shutterButton)
+
+        // Camera switching button
+        switchButton.accessibilityLabel = "Switch Camera"
+        switchButton.translatesAutoresizingMaskIntoConstraints = false
+        switchButton.addTarget(self, action: #selector(handleSwitchCameraTap), for: .touchUpInside)
+        bottomBar.addSubview(switchButton)
+
+        switchIcon.translatesAutoresizingMaskIntoConstraints = false
+        switchButton.addSubview(switchIcon)
+
         NSLayoutConstraint.activate([
-            modeSelector.topAnchor.constraint(equalTo: bottomBar.topAnchor, constant: 4),
-            modeSelector.leadingAnchor.constraint(equalTo: bottomBar.leadingAnchor),
-            modeSelector.trailingAnchor.constraint(equalTo: bottomBar.trailingAnchor),
-            modeSelector.heightAnchor.constraint(equalToConstant: 20),
+            photoLabel.topAnchor.constraint(equalTo: bottomBar.topAnchor, constant: 12),
+            photoLabel.centerXAnchor.constraint(equalTo: bottomBar.centerXAnchor),
 
             shutterButton.centerXAnchor.constraint(equalTo: bottomBar.centerXAnchor),
-            shutterButton.topAnchor.constraint(equalTo: modeSelector.bottomAnchor, constant: 6),
-            shutterSizeConstraint,
-            shutterButton.heightAnchor.constraint(equalTo: shutterButton.widthAnchor),
+            shutterButton.topAnchor.constraint(equalTo: photoLabel.bottomAnchor, constant: 14),
+            shutterButton.widthAnchor.constraint(equalToConstant: 68),
+            shutterButton.heightAnchor.constraint(equalToConstant: 68),
 
-            thumbnailButton.leadingAnchor.constraint(equalTo: bottomBar.leadingAnchor, constant: 14),
+            thumbnailButton.leadingAnchor.constraint(equalTo: bottomBar.leadingAnchor, constant: 24),
             thumbnailButton.centerYAnchor.constraint(equalTo: shutterButton.centerYAnchor),
-            thumbnailButton.widthAnchor.constraint(equalToConstant: 38),
-            thumbnailButton.heightAnchor.constraint(equalToConstant: 38)
+            thumbnailButton.widthAnchor.constraint(equalToConstant: 48),
+            thumbnailButton.heightAnchor.constraint(equalToConstant: 48),
+
+            switchButton.trailingAnchor.constraint(equalTo: bottomBar.trailingAnchor, constant: -20),
+            switchButton.centerYAnchor.constraint(equalTo: shutterButton.centerYAnchor),
+            switchButton.widthAnchor.constraint(equalToConstant: 48),
+            switchButton.heightAnchor.constraint(equalToConstant: 48),
+
+            switchIcon.centerXAnchor.constraint(equalTo: switchButton.centerXAnchor),
+            switchIcon.centerYAnchor.constraint(equalTo: switchButton.centerYAnchor),
+            switchIcon.widthAnchor.constraint(equalToConstant: 32),
+            switchIcon.heightAnchor.constraint(equalToConstant: 24)
         ])
     }
 
-    private func layoutStageFor3By2() {
-        let bounds = view.bounds
-        guard bounds.width > 0, bounds.height > 0 else { return }
-
-        let targetW = min(bounds.width, bounds.height / 1.5)
-        let targetH = targetW * 1.5
-
-        if stageWidthConstraint.constant != targetW {
-            stageWidthConstraint.constant = targetW
-            stageHeightConstraint.constant = targetH
-            topBarHeightConstraint.constant = round(targetH * 0.092)
-            bottomBarHeightConstraint.constant = round(targetH * 0.198)
-            shutterSizeConstraint.constant = round(targetW * 0.175)
-            updateSquareMasks(animated: false)
-        }
-    }
-
-    private func attachPreviewLayer() {
-        guard previewLayer == nil else { return }
-        let layer = AVCaptureVideoPreviewLayer(session: cameraController.session)
-        layer.videoGravity = .resizeAspectFill
-        layer.frame = viewfinderContainer.bounds
-        viewfinderContainer.layer.insertSublayer(layer, at: 0)
-        previewLayer = layer
-    }
-
-    // MARK: - Gestures
+    // MARK: - Gestures (Tap-to-Focus, Long-Press Lock, Vertical EV Drag, Pinch Zoom)
     private func setupGestures() {
         let tapFocus = UITapGestureRecognizer(target: self, action: #selector(handleViewfinderTap(_:)))
+        tapFocus.delegate = self
         viewfinderContainer.addGestureRecognizer(tapFocus)
 
-        let pinchZoom = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        let longPressLock = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPressLock(_:)))
+        longPressLock.minimumPressDuration = 0.5
+        longPressLock.delegate = self
+        viewfinderContainer.addGestureRecognizer(longPressLock)
+
+        let panEV = UIPanGestureRecognizer(target: self, action: #selector(handleExposurePan(_:)))
+        panEV.maximumNumberOfTouches = 1
+        panEV.delegate = self
+        viewfinderContainer.addGestureRecognizer(panEV)
+
+        let pinchZoom = UIPinchGestureRecognizer(target: self, action: #selector(handlePinchZoom(_:)))
         viewfinderContainer.addGestureRecognizer(pinchZoom)
-
-        let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(handleModeSwipe(_:)))
-        swipeLeft.direction = .left
-        viewfinderContainer.addGestureRecognizer(swipeLeft)
-
-        let swipeRight = UISwipeGestureRecognizer(target: self, action: #selector(handleModeSwipe(_:)))
-        swipeRight.direction = .right
-        viewfinderContainer.addGestureRecognizer(swipeRight)
     }
 
     // MARK: - Actions
     @objc private func handleFlashTap() {
-        guard !cameraController.isRecording else { return }
-        soundEngine.playTapTick()
-        flashIcon.mode = flashIcon.mode.next
-        cameraController.flashMode = flashIcon.mode
-
-        flashModeBadge.text = flashIcon.mode.labelText
-        flashModeBadge.alpha = 1.0
-        UIView.animate(withDuration: 0.3, delay: 1.0, options: []) {
-            self.flashModeBadge.alpha = 0.0
+        impactLight.impactOccurred()
+        if openSubMenu == .flash {
+            openSubMenu = nil
+        } else {
+            openSubMenu = .flash
+            buildSubMenu(kind: .flash)
         }
+        updateTopBarState()
     }
 
-    @objc private func handleSwitchCameraTap() {
-        guard !cameraController.isRecording else { return }
-        soundEngine.playTapTick()
+    @objc private func handleHDRTap() {
+        impactLight.impactOccurred()
+        if openSubMenu == .hdr {
+            openSubMenu = nil
+        } else {
+            openSubMenu = .hdr
+            buildSubMenu(kind: .hdr)
+        }
+        updateTopBarState()
+    }
 
-        UIView.transition(
-            with: viewfinderContainer,
-            duration: 0.35,
-            options: [.transitionFlipFromLeft, .allowAnimatedContent],
-            animations: nil
-        )
-        cameraController.switchCamera()
+    @objc private func handleEVResetTap() {
+        impactLight.impactOccurred()
+        cameraController.resetExposureAndFocus()
+        lockBanner.isHidden = true
+        focusReticle.hide()
+        updateEVResetBadge(bias: 0.0)
     }
 
     @objc private func handleShutterTap() {
-        let orientation = currentVideoOrientation()
-        switch currentMode {
-        case .video:
-            if cameraController.isRecording {
-                soundEngine.playRecordStop()
-            } else {
-                soundEngine.playRecordStart()
-            }
-            cameraController.toggleVideoRecording(videoOrientation: orientation)
-        case .photo, .square:
-            soundEngine.playShutter()
-            triggerShutterBlink()
-            cameraController.capturePhoto(videoOrientation: orientation)
+        openSubMenu = nil
+        updateTopBarState()
+        impactMedium.impactOccurred()
+        triggerShutterBlink()
+        cameraController.capturePhoto(videoOrientation: currentVideoOrientation())
+    }
+
+    @objc private func handleSwitchCameraTap() {
+        openSubMenu = nil
+        updateTopBarState()
+        impactLight.impactOccurred()
+
+        UIView.animate(withDuration: 0.25) {
+            self.switchIcon.transform = self.switchIcon.transform.rotated(by: .pi)
+        }
+        UIView.transition(
+            with: viewfinderContainer,
+            duration: 0.30,
+            options: [.transitionFlipFromLeft, .allowAnimatedContent],
+            animations: nil
+        )
+        lockBanner.isHidden = true
+        focusReticle.hide()
+        cameraController.switchCamera { [weak self] _ in
+            guard let self else { return }
+            self.updateZoomButtons(for: 1.0)
+            self.updateTopBarState()
         }
     }
 
     @objc private func handleThumbnailTap() {
-        guard !cameraController.isRecording else { return }
-        soundEngine.playLightHaptic()
+        impactLight.impactOccurred()
         let previewVC = MediaPreviewViewController(asset: latestAsset, fallbackImage: latestImage)
+        previewVC.onAssetDeleted = { [weak self] in
+            self?.refreshThumbnail()
+        }
         previewVC.modalPresentationStyle = .fullScreen
         present(previewVC, animated: true)
     }
 
-    @objc private func handleViewfinderTap(_ gesture: UITapGestureRecognizer) {
-        let location = gesture.location(in: viewfinderContainer)
-        focusReticle.show(at: location, in: viewfinderContainer.bounds)
-        soundEngine.playLightHaptic()
-
-        if let previewLayer {
-            let devicePoint = previewLayer.captureDevicePointConverted(fromLayerPoint: location)
-            cameraController.focus(at: devicePoint)
-        }
+    @objc private func handleZoom1xTap() {
+        impactLight.impactOccurred()
+        let applied = cameraController.setZoom(factor: 1.0)
+        updateZoomButtons(for: applied)
+        showZoomReadout(applied)
     }
 
-    @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+    @objc private func handleZoom2xTap() {
+        impactLight.impactOccurred()
+        let applied = cameraController.setZoom(factor: 2.0)
+        updateZoomButtons(for: applied)
+        showZoomReadout(applied)
+    }
+
+    @objc private func handleOpenSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
+    @objc private func handleViewfinderTap(_ gesture: UITapGestureRecognizer) {
+        if openSubMenu != nil {
+            openSubMenu = nil
+            updateTopBarState()
+        }
+        let point = gesture.location(in: viewfinderContainer)
+        let devicePoint = previewView.captureDevicePoint(fromViewPoint: point, isMirrored: cameraController.isMirrored)
+        activeCameraPoint = devicePoint
+        lockBanner.isHidden = true
+        focusReticle.show(at: point, in: viewfinderContainer.bounds, evBias: cameraController.currentExposureBias, locked: false)
+        impactLight.impactOccurred()
+        cameraController.focus(at: devicePoint, lock: false)
+    }
+
+    @objc private func handleLongPressLock(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began else { return }
+        let point = gesture.location(in: viewfinderContainer)
+        let devicePoint = previewView.captureDevicePoint(fromViewPoint: point, isMirrored: cameraController.isMirrored)
+        activeCameraPoint = devicePoint
+        impactMedium.impactOccurred()
+        lockBanner.isHidden = false
+        focusReticle.show(at: point, in: viewfinderContainer.bounds, evBias: cameraController.currentExposureBias, locked: true)
+        cameraController.focus(at: devicePoint, lock: true)
+    }
+
+    @objc private func handleExposurePan(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
-            initialPinchZoom = cameraController.currentZoomFactor
+            isAdjustingEV = true
+            panStartEV = cameraController.currentExposureBias
+            if !focusReticle.isVisible {
+                let pt = gesture.location(in: viewfinderContainer)
+                focusReticle.show(at: pt, in: viewfinderContainer.bounds, evBias: panStartEV, locked: cameraController.isAEAFlocked)
+            }
         case .changed:
-            let applied = cameraController.setZoom(factor: initialPinchZoom * gesture.scale)
-            showZoomBadge(applied)
+            let translation = gesture.translation(in: viewfinderContainer)
+            // Swipe UP (negative Y) -> increase exposure (+EV); swipe DOWN -> decrease (-EV)
+            let deltaEV = Float(-translation.y / 140.0) * 2.0
+            let applied = cameraController.setExposureBias(panStartEV + deltaEV)
+            focusReticle.updateExposure(bias: applied, activeDragging: true)
+            updateEVResetBadge(bias: applied)
+        case .ended, .cancelled, .failed:
+            isAdjustingEV = false
+            focusReticle.updateExposure(bias: cameraController.currentExposureBias, activeDragging: false)
         default:
             break
         }
     }
 
-    @objc private func handleModeSwipe(_ gesture: UISwipeGestureRecognizer) {
-        guard !cameraController.isRecording else { return }
-        let all = CaptureMode.allCases
-        guard let idx = all.firstIndex(of: currentMode) else { return }
-
-        let nextIdx = (gesture.direction == .left) ? idx + 1 : idx - 1
-        guard all.indices.contains(nextIdx) else { return }
-        let nextMode = all[nextIdx]
-        modeSelector.setMode(nextMode, animated: true)
-        switchToMode(nextMode, playSound: true)
-    }
-
-    // MARK: - Mode & Recording State Updates
-    private func switchToMode(_ mode: CaptureMode, playSound: Bool) {
-        guard mode != currentMode else { return }
-        if playSound {
-            soundEngine.playTapTick()
-        }
-        currentMode = mode
-        cameraController.configureForMode(mode)
-        updateUIForMode(mode, animated: true)
-    }
-
-    private func updateUIForMode(_ mode: CaptureMode, animated: Bool) {
-        shutterButton.mode = (mode == .video) ? .video : .photo
-        let showTimer = (mode == .video)
-
-        let apply = {
-            self.timerLabel.alpha = showTimer ? 1.0 : 0.0
-            self.updateSquareMasks(animated: false)
-        }
-
-        if animated {
-            UIView.animate(withDuration: 0.22, animations: apply)
-        } else {
-            apply()
+    @objc private func handlePinchZoom(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            initialPinchZoom = cameraController.currentZoomFactor
+        case .changed:
+            let applied = cameraController.setZoom(factor: initialPinchZoom * gesture.scale)
+            updateZoomButtons(for: applied)
+            showZoomReadout(applied)
+        default:
+            break
         }
     }
 
-    private func updateSquareMasks(animated: Bool) {
-        let vfHeight = stageHeightConstraint.constant - topBarHeightConstraint.constant - bottomBarHeightConstraint.constant
-        let vfWidth = stageWidthConstraint.constant
-        let maskHeight: CGFloat = (currentMode == .square && vfHeight > vfWidth) ? (vfHeight - vfWidth) * 0.5 : 0
+    // MARK: - Inline Top Sub-Menus (iOS 9 Style)
+    private func buildSubMenu(kind: SubMenu) {
+        topSubIconContainer.subviews.forEach { $0.removeFromSuperview() }
+        topSubStack.arrangedSubviews.forEach {
+            topSubStack.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
 
-        topMaskHeightConstraint.constant = maskHeight
-        bottomMaskHeightConstraint.constant = maskHeight
-        if animated {
-            UIView.animate(withDuration: 0.22) {
-                self.viewfinderContainer.layoutIfNeeded()
+        switch kind {
+        case .flash:
+            let icon = FlashIconView(frame: CGRect(x: 4, y: 2, width: 20, height: 24))
+            icon.mode = .on
+            topSubIconContainer.addSubview(icon)
+
+            for mode in FlashIconView.Mode.allCases {
+                let btn = UIButton(type: .system)
+                btn.setTitle(mode.labelText, for: .normal)
+                let active = (mode == cameraController.flashMode)
+                btn.setTitleColor(active ? iosYellow : .white, for: .normal)
+                btn.titleLabel?.font = UIFont.systemFont(ofSize: 13.5, weight: active ? .medium : .regular)
+                btn.addAction(UIAction { [weak self] _ in
+                    guard let self else { return }
+                    self.impactLight.impactOccurred()
+                    self.cameraController.flashMode = mode
+                    self.openSubMenu = nil
+                    self.updateTopBarState()
+                }, for: .touchUpInside)
+                topSubStack.addArrangedSubview(btn)
+            }
+
+        case .hdr:
+            let lbl = UILabel(frame: CGRect(x: -4, y: 4, width: 36, height: 20))
+            lbl.text = "HDR"
+            lbl.font = UIFont.systemFont(ofSize: 12.5, weight: .semibold)
+            lbl.textColor = iosYellow
+            topSubIconContainer.addSubview(lbl)
+
+            for mode in HDRMode.allCases {
+                let btn = UIButton(type: .system)
+                btn.setTitle(mode.label, for: .normal)
+                let active = (mode == cameraController.hdrMode)
+                btn.setTitleColor(active ? iosYellow : .white, for: .normal)
+                btn.titleLabel?.font = UIFont.systemFont(ofSize: 13.5, weight: active ? .medium : .regular)
+                btn.addAction(UIAction { [weak self] _ in
+                    guard let self else { return }
+                    self.impactLight.impactOccurred()
+                    self.cameraController.hdrMode = mode
+                    self.openSubMenu = nil
+                    self.updateTopBarState()
+                }, for: .touchUpInside)
+                topSubStack.addArrangedSubview(btn)
             }
         }
     }
 
-    private func setRecordingUI(_ recording: Bool) {
-        shutterButton.isRecording = recording
-        UIView.animate(withDuration: 0.22) {
-            let controlsAlpha: CGFloat = recording ? 0.0 : 1.0
-            self.flashButton.alpha = controlsAlpha
-            self.switchButton.alpha = controlsAlpha
-            self.modeSelector.alpha = controlsAlpha
-            self.thumbnailButton.alpha = controlsAlpha
-            self.recordingDot.alpha = recording ? 1.0 : 0.0
-        }
+    private func updateTopBarState() {
+        let showingSub = (openSubMenu != nil)
+        topDefaultRow.isHidden = showingSub
+        topSubRow.isHidden = !showingSub
 
-        if recording {
-            recordingStartDate = Date()
-            timerLabel.text = "00:00:00"
-            recordingTimer?.invalidate()
-            recordingTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-                self?.updateRecordingTimerLabel()
-            }
+        flashIcon.mode = cameraController.flashMode
+        flashButton.alpha = cameraController.hasFlash ? 1.0 : 0.35
+
+        let hdrAuto = (cameraController.hdrMode == .auto)
+        hdrButton.setTitle(hdrAuto ? "HDR" : "HDR Off", for: .normal)
+        hdrButton.setTitleColor(hdrAuto ? iosYellow : UIColor(white: 0.78, alpha: 1.0), for: .normal)
+    }
+
+    private func updateEVResetBadge(bias: Float) {
+        if abs(bias) < 0.06 {
+            evResetButton.isHidden = true
         } else {
-            recordingTimer?.invalidate()
-            recordingTimer = nil
-            recordingStartDate = nil
-            timerLabel.text = "00:00:00"
+            evResetButton.setTitle(String(format: "%+.1f EV", bias), for: .normal)
+            evResetButton.isHidden = false
         }
     }
 
-    private func updateRecordingTimerLabel() {
-        guard let start = recordingStartDate else { return }
-        let elapsed = max(0, Int(Date().timeIntervalSince(start)))
-        let hrs = elapsed / 3600
-        let mins = (elapsed % 3600) / 60
-        let secs = elapsed % 60
-        timerLabel.text = String(format: "%02d:%02d:%02d", hrs, mins, secs)
+    private func updateZoomButtons(for factor: CGFloat) {
+        let is2x = factor >= 1.5
+        zoom1xButton.backgroundColor = is2x ? .clear : UIColor.white.withAlphaComponent(0.22)
+        zoom1xButton.setTitleColor(is2x ? .white : iosYellow, for: .normal)
+        zoom2xButton.backgroundColor = is2x ? UIColor.white.withAlphaComponent(0.22) : .clear
+        zoom2xButton.setTitleColor(is2x ? iosYellow : .white, for: .normal)
+    }
+
+    private func showZoomReadout(_ factor: CGFloat) {
+        zoomReadoutHideWork?.cancel()
+        zoomReadoutLabel.text = String(format: "%.1fx", factor)
+        UIView.animate(withDuration: 0.12) { self.zoomReadoutLabel.alpha = 1.0 }
+        let work = DispatchWorkItem { [weak self] in
+            UIView.animate(withDuration: 0.25) { self?.zoomReadoutLabel.alpha = 0.0 }
+        }
+        zoomReadoutHideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
     }
 
     private func triggerShutterBlink() {
         shutterBlinkView.layer.removeAllAnimations()
-        shutterBlinkView.alpha = 0.85
-        UIView.animate(withDuration: 0.16, delay: 0.03, options: [.curveEaseOut]) {
+        shutterBlinkView.alpha = 0.88
+        UIView.animate(withDuration: 0.16, delay: 0.02, options: [.curveEaseOut]) {
             self.shutterBlinkView.alpha = 0.0
         }
     }
 
-    private func showZoomBadge(_ zoom: CGFloat) {
-        zoomHideWorkItem?.cancel()
-        zoomBadgeLabel.text = String(format: "%.1fx", zoom)
-        if zoomBadgeLabel.alpha < 1.0 {
-            UIView.animate(withDuration: 0.12) { self.zoomBadgeLabel.alpha = 1.0 }
-        }
-        let work = DispatchWorkItem { [weak self] in
-            UIView.animate(withDuration: 0.3) { self?.zoomBadgeLabel.alpha = 0.0 }
-        }
-        zoomHideWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
-    }
-
     private func refreshThumbnail() {
-        PhotoLibraryService.shared.fetchLatestThumbnail(targetSize: CGSize(width: 44, height: 44)) { [weak self] image, asset in
+        PhotoLibraryService.shared.fetchLatestThumbnail(targetSize: CGSize(width: 48, height: 48)) { [weak self] image, asset in
             guard let self else { return }
             self.latestAsset = asset
             if let image {
                 self.latestImage = image
                 self.thumbnailButton.setImage(image, for: .normal)
+            } else {
+                self.latestImage = nil
+                self.thumbnailButton.setImage(nil, for: .normal)
             }
         }
     }
@@ -554,10 +752,46 @@ final class CameraViewController: UIViewController {
         default: return .portrait
         }
     }
+
+    // MARK: - App Lifecycle
+    private func registerAppLifecycleObservers() {
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(handleEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    @objc private func handleEnterBackground() {
+        previewView.isPaused = true
+        cameraController.stopSession()
+    }
+
+    @objc private func handleWillEnterForeground() {
+        previewView.isPaused = false
+        cameraController.resumeSession()
+        refreshThumbnail()
+    }
+}
+
+// MARK: - UIGestureRecognizerDelegate
+extension CameraViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if zoomPill.frame.contains(touch.location(in: viewfinderContainer)) {
+            return false
+        }
+        return permissionView.isHidden
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
+    }
 }
 
 // MARK: - CameraControllerDelegate
 extension CameraViewController: CameraControllerDelegate {
+    func cameraController(_ controller: CameraController, didUpdatePreviewImage image: CIImage) {
+        previewView.update(image: image)
+    }
+
     func cameraController(_ controller: CameraController, didCapturePhotoData data: Data, previewImage: UIImage?) {
         if let previewImage {
             latestImage = previewImage
@@ -570,26 +804,18 @@ extension CameraViewController: CameraControllerDelegate {
         }
     }
 
-    func cameraController(_ controller: CameraController, didStartRecordingTo url: URL) {
-        setRecordingUI(true)
+    func cameraController(_ controller: CameraController, didChangeExposureBias bias: Float) {
+        updateEVResetBadge(bias: bias)
+        if !isAdjustingEV && focusReticle.isVisible {
+            focusReticle.updateExposure(bias: bias, activeDragging: false)
+        }
     }
 
-    func cameraController(_ controller: CameraController, didFinishRecordingTo url: URL, thumbnail: UIImage?, error: Error?) {
-        setRecordingUI(false)
-        if let thumbnail {
-            latestImage = thumbnail
-            thumbnailButton.setImage(thumbnail, for: .normal)
-        }
-        if error == nil {
-            PhotoLibraryService.shared.saveVideo(at: url) { [weak self] success in
-                if success {
-                    self?.refreshThumbnail()
-                }
-            }
-        }
+    func cameraController(_ controller: CameraController, didChangeInterruption interrupted: Bool) {
+        interruptedBanner.isHidden = !interrupted
     }
 
     func cameraController(_ controller: CameraController, didFailWithError error: Error) {
-        // Keep UI responsive on hardware errors
+        // Keep interface responsive on transient capture errors
     }
 }

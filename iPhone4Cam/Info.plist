@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Camera 4</string>
+	<string>iPhone 6s</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -23,13 +23,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Camera 4 needs access to your camera to capture photos and videos.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Camera 4 needs access to your microphone to record audio with video.</string>
+	<string>iPhone 6s Camera uses your rear and front cameras to capture photos.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Camera 4 saves your captured photos and videos to your Camera Roll.</string>
+	<string>iPhone 6s Camera saves your captured photos directly to your Photos library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Camera 4 displays your latest photo in the Camera Roll thumbnail.</string>
+	<string>iPhone 6s Camera shows your latest photo in the gallery thumbnail.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -54,7 +52,7 @@
 	</dict>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
-		<string>armv7</string>
+		<string>arm64</string>
 	</array>
 	<key>UIStatusBarHidden</key>
 	<true/>
