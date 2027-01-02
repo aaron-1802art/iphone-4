@@ -4,6 +4,7 @@ import UIKit
 /// Clean full-screen iOS 9-style photo viewer for inspecting, sharing, or deleting the latest capture.
 final class MediaPreviewViewController: UIViewController, UIScrollViewDelegate {
     var onAssetDeleted: (() -> Void)?
+    var onDismissed: (() -> Void)?
 
     private let asset: PHAsset?
     private let fallbackImage: UIImage?
@@ -165,6 +166,15 @@ final class MediaPreviewViewController: UIViewController, UIScrollViewDelegate {
     }
 
     @objc private func dismissSelf() {
-        dismiss(animated: true)
+        dismiss(animated: true) { [weak self] in
+            self?.onDismissed?()
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed {
+            onDismissed?()
+        }
     }
 }

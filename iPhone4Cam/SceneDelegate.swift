@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -11,7 +12,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         window.backgroundColor = .black
-        window.rootViewController = CameraViewController()
+        window.rootViewController = UIHostingController(rootView: CameraRootView())
         window.makeKeyAndVisible()
         self.window = window
     }

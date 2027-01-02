@@ -4,63 +4,76 @@ import Foundation
 import Metal
 import UIKit
 
+/// Scene classification used by the adaptive iPhone 6s rendering pipeline.
+enum SceneCondition: String {
+    case daylight
+    case indoor
+    case lowLight
+}
+
 /// Calibration parameters for recreating the natural, restrained photographic rendering
 /// of the 2015 iPhone 6s camera on modern iPhone 15 hardware.
-/// Keep modular so parameters can be dialed against real iPhone 6s reference photos.
+/// All parameters are exposed internally so they can be calibrated against real iPhone 6s references.
 struct IPhone6sProfile: Equatable {
-    /// Subtle warm daylight white-balance shift (Kelvin delta from 6500K neutral).
-    /// Positive values warm gently without creating an artificial orange cast.
+    // Base white balance (Temperature delta from 6500K neutral + Tint offset)
     var daylightWarmthKelvin: CGFloat = 180
-
-    /// Strength of warmth damping when a scene is already warm (tungsten/indoor bulbs).
+    var indoorWarmthKelvin: CGFloat = 45
+    var lowLightWarmthKelvin: CGFloat = 30
+    var tintOffset: CGFloat = 0.0
+    var indoorTintOffset: CGFloat = -1.0
     var warmSceneDamping: CGFloat = 0.65
 
-    /// Global saturation restraint (1.0 = source, 0.90-0.93 removes modern neon punch).
-    var globalSaturation: CGFloat = 0.91
+    // Global exposure & contrast trim (kept restrained; user EV runs on AVCaptureDevice hardware!)
+    var exposureOffsetEV: Float = 0.0
+    var maxBrightScenePullEV: Float = -0.14
+    var daylightContrast: CGFloat = 1.02
+    var indoorContrast: CGFloat = 1.00
+    var lowLightContrast: CGFloat = 0.99
 
-    /// Selective hue-region saturation multipliers (applied smoothly inside the 3D color cube).
+    // Saturation & hue science (3D color cube)
+    var globalSaturation: CGFloat = 0.91
     var skinSaturation: CGFloat = 0.98
     var redSaturation: CGFloat = 1.04
     var greenSaturation: CGFloat = 0.84
     var blueSkySaturation: CGFloat = 0.94
-
-    /// Subtle luminance depth for reds so reds look rich without clipping.
     var redLuminanceShift: CGFloat = -0.018
-
-    /// Slight green hue shift (degrees toward natural warm olive-green; restrained).
     var greenHueShiftDegrees: CGFloat = 2.5
 
-    /// Shadow/highlight tonal shaping (global CIToneCurve — zero local HDR halos!).
+    // Global CIToneCurve shaping (moderate contrast, natural blacks, soft highlight roll-off, zero HDR halos)
     var blackPointLift: CGFloat = 0.00
-    var shadowKneeOut: CGFloat = 0.195      // at input 0.22 (slightly deeper blacks, detail kept)
+    var shadowKneeOut: CGFloat = 0.195      // at input 0.22
     var midtoneOut: CGFloat = 0.505         // at input 0.50
     var highlightKneeOut: CGFloat = 0.770   // at input 0.76
-    var highlightCeiling: CGFloat = 0.975   // at input 1.00 (soft roll-off)
+    var highlightCeiling: CGFloat = 0.975   // at input 1.00
 
-    /// Gentle Auto-HDR curve offsets (only used when HDR mode is .auto).
+    // Gentle Auto-HDR curve offsets (only used when HDR mode is .auto)
     var hdrShadowKneeOut: CGFloat = 0.214
     var hdrHighlightCeiling: CGFloat = 0.955
     var hdrHighlightCompression: Float = 0.86
 
-    /// Subtle adaptive exposure protection for bright outdoor scenes (EV).
-    var maxBrightScenePullEV: Float = -0.14
-
-    /// Minimal sharpening & noise reduction (preserves skin pores, hair, and texture).
+    // Restrained sharpening & adaptive minimal noise reduction (zero beauty smoothing)
     var baseSharpness: Float = 0.14
     var sharpnessRadius: Float = 1.2
     var lowLightNoiseReduction: Float = 0.004
+    var indoorNoiseReduction: Float = 0.0015
 
-    /// Subtle luminance-neutral warmth bias in midtones/highlights (0 = neutral).
+    // Subtle luminance-neutral warmth bias in midtones/highlights (0 = neutral)
     var midHighlightWarmBias: CGFloat = 0.013
 
     static let authentic6s = IPhone6sProfile()
 }
 
-/// Fast scene statistics used to adapt processing gently per scene (never double-processed).
+/// Fast scene statistics used to adapt processing gently across daylight, indoor, and low-light scenes.
 struct SceneMetrics {
     var averageLuma: Float = 0.45
     var averageWarmth: Float = 0.0  // (R - B) normalized
     var isLowLight: Float = 0.0     // 0 = bright, 1 = dim indoor/night
+
+    var condition: SceneCondition {
+        if isLowLight >= 0.40 { return .lowLight }
+        if averageLuma < 0.52 || averageWarmth >= 0.12 { return .indoor }
+        return .daylight
+    }
 
     static let neutral = SceneMetrics()
 }
@@ -167,25 +180,47 @@ final class IPhone6sImageProcessor {
         let originalExtent = input.extent
         var img = input
 
-        // 1. Gentle adaptive highlight protection (only pulls slightly on very bright outdoor scenes;
-        //    never artificially brightens dark/low-light scenes!).
+        // 1. Subtle calibration exposure trim + adaptive highlight guard
+        //    (never artificially brightens dark/low-light scenes!).
+        var trimEV = profile.exposureOffsetEV
         if metrics.averageLuma > 0.62 {
             let t = min(1.0, (metrics.averageLuma - 0.62) / 0.28)
-            let pullEV = profile.maxBrightScenePullEV * t
+            trimEV += profile.maxBrightScenePullEV * t
+        }
+        if abs(trimEV) > 0.004 {
             if let exp = CIFilter(name: "CIExposureAdjust") {
                 exp.setValue(img, forKey: kCIInputImageKey)
-                exp.setValue(pullEV, forKey: kCIInputEVKey)
+                exp.setValue(trimEV, forKey: kCIInputEVKey)
                 if let out = exp.outputImage { img = out }
             }
         }
 
-        // 2. Scene-aware subtle white balance warmth (damped automatically in warm tungsten rooms)
+        // 2. Scene-aware white balance (daylight / indoor / low-light; damped in already-warm rooms)
+        let condition = metrics.condition
+        let baseWarmth: CGFloat
+        let baseTint: CGFloat
+        let targetContrast: CGFloat
+        switch condition {
+        case .daylight:
+            baseWarmth = profile.daylightWarmthKelvin
+            baseTint = profile.tintOffset
+            targetContrast = profile.daylightContrast
+        case .indoor:
+            baseWarmth = profile.indoorWarmthKelvin
+            baseTint = profile.tintOffset + profile.indoorTintOffset
+            targetContrast = profile.indoorContrast
+        case .lowLight:
+            baseWarmth = profile.lowLightWarmthKelvin
+            baseTint = profile.tintOffset
+            targetContrast = profile.lowLightContrast
+        }
+
         let warmthFactor = max(0.15, 1.0 - max(0.0, CGFloat(metrics.averageWarmth)) * 2.8 * profile.warmSceneDamping)
-        let targetTemp = 6500.0 - profile.daylightWarmthKelvin * warmthFactor
+        let targetTemp = 6500.0 - baseWarmth * warmthFactor
         if let wb = CIFilter(name: "CITemperatureAndTint") {
             wb.setValue(img, forKey: kCIInputImageKey)
             wb.setValue(CIVector(x: 6500, y: 0), forKey: "inputNeutral")
-            wb.setValue(CIVector(x: targetTemp, y: -1.0 * warmthFactor), forKey: "inputTargetNeutral")
+            wb.setValue(CIVector(x: targetTemp, y: baseTint * warmthFactor), forKey: "inputTargetNeutral")
             if let out = wb.outputImage { img = out }
         }
 
@@ -213,6 +248,17 @@ final class IPhone6sImageProcessor {
             if let out = curve.outputImage { img = out }
         }
 
+        // 4b. Moderate scene-aware contrast trim (skipped when ~1.0 to save GPU pass)
+        if abs(targetContrast - 1.0) > 0.005 {
+            if let cc = CIFilter(name: "CIColorControls") {
+                cc.setValue(img, forKey: kCIInputImageKey)
+                cc.setValue(targetContrast, forKey: kCIInputContrastKey)
+                cc.setValue(1.0, forKey: kCIInputSaturationKey)
+                cc.setValue(0.0, forKey: kCIInputBrightnessKey)
+                if let out = cc.outputImage { img = out }
+            }
+        }
+
         // 5. Scene-calibrated 3D Color Cube (restrained saturation, skin preservation, rich controlled reds,
         //    muted realistic greens, natural blue skies, zero teal/orange grading)
         cubeLock.lock()
@@ -227,11 +273,14 @@ final class IPhone6sImageProcessor {
             if let out = cube.outputImage { img = out }
         }
 
-        // 6. Adaptive minimal noise reduction (still capture in dim scenes ONLY — preserves natural grain/texture!)
-        if isStillCapture && metrics.isLowLight > 0.25 {
-            if let nr = CIFilter(name: "CINoiseReduction") {
+        // 6. Adaptive minimal noise reduction (still capture in indoor/low-light ONLY — keeps natural texture!)
+        if isStillCapture && condition != .daylight {
+            let nrLevel: Float = (condition == .lowLight)
+                ? profile.lowLightNoiseReduction * max(0.4, metrics.isLowLight)
+                : profile.indoorNoiseReduction
+            if nrLevel > 0.0005, let nr = CIFilter(name: "CINoiseReduction") {
                 nr.setValue(img, forKey: kCIInputImageKey)
-                nr.setValue(profile.lowLightNoiseReduction * metrics.isLowLight, forKey: "inputNoiseLevel")
+                nr.setValue(nrLevel, forKey: "inputNoiseLevel")
                 nr.setValue(0.18, forKey: "inputSharpness")
                 if let out = nr.outputImage { img = out }
             }

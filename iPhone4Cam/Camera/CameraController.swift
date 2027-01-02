@@ -2,9 +2,14 @@ import AVFoundation
 import CoreImage
 import UIKit
 
+enum PhotoResolutionMode {
+    case standard12MP
+    case maxResolution
+}
+
 protocol CameraControllerDelegate: AnyObject {
     func cameraController(_ controller: CameraController, didUpdatePreviewImage image: CIImage)
-    func cameraController(_ controller: CameraController, didCapturePhotoData data: Data, previewImage: UIImage?)
+    func cameraController(_ controller: CameraController, didCapturePhotoData data: Data, previewImage: UIImage?, usedRawFallback: Bool)
     func cameraController(_ controller: CameraController, didChangeExposureBias bias: Float)
     func cameraController(_ controller: CameraController, didChangeInterruption interrupted: Bool)
     func cameraController(_ controller: CameraController, didFailWithError error: Error)
@@ -35,6 +40,11 @@ final class CameraController: NSObject {
 
     var flashMode: FlashIconView.Mode = .auto
     var hdrMode: HDRMode = .off
+    var resolutionMode: PhotoResolutionMode = .standard12MP
+
+    private(set) var supportsMaxResolution = false
+    private var standard12MPDimensions: CMVideoDimensions?
+    private var maxPhotoDimensionsAvailable: CMVideoDimensions?
 
     private var frameCounter = 0
     private var cachedMetrics: SceneMetrics = .neutral
@@ -113,6 +123,7 @@ final class CameraController: NSObject {
                     self.maxZoomFactor = min(newDevice.activeFormat.videoMaxZoomFactor, 5.0)
                     self.configureVideoDataConnection()
                     self.configureDeviceDefaults(newDevice)
+                    self.updateSupportedDimensions(for: newDevice)
                     self.hasManualExposureBias = false
                     self.isAEAFlocked = false
                     self.currentExposureBias = 0.0
@@ -150,7 +161,15 @@ final class CameraController: NSObject {
                 settings = AVCapturePhotoSettings()
             }
 
-            settings.isHighResolutionPhotoEnabled = self.photoOutput.isHighResolutionCaptureEnabled
+            if #available(iOS 16.0, *) {
+                if self.resolutionMode == .maxResolution, let maxDim = self.maxPhotoDimensionsAvailable {
+                    settings.maxPhotoDimensions = maxDim
+                } else if let stdDim = self.standard12MPDimensions {
+                    settings.maxPhotoDimensions = stdDim
+                }
+            } else {
+                settings.isHighResolutionPhotoEnabled = self.photoOutput.isHighResolutionCaptureEnabled
+            }
 
             // Avoid excessive modern multi-frame HDR crunch when HDR is Off;
             // allow balanced natural capture so the iPhone 6s pipeline renders clean texture.
@@ -320,11 +339,17 @@ final class CameraController: NSObject {
             return
         }
 
-        // Photo output (high resolution native capture)
+        // Photo output (default 12MP-equivalent on iPhone 15, optional Max-Res 48MP when supported)
         if session.canAddOutput(photoOutput) {
             session.addOutput(photoOutput)
-            photoOutput.isHighResolutionCaptureEnabled = true
             photoOutput.maxPhotoQualityPrioritization = .quality
+            if #available(iOS 16.0, *) {
+                if let dev = videoDeviceInput?.device {
+                    updateSupportedDimensions(for: dev)
+                }
+            } else {
+                photoOutput.isHighResolutionCaptureEnabled = true
+            }
         }
 
         // Video data output drives the real-time Metal + Core Image preview (exact parity with still capture)
@@ -349,6 +374,44 @@ final class CameraController: NSObject {
         }
         if connection.isVideoMirroringSupported {
             connection.isVideoMirrored = (currentPosition == .front)
+        }
+    }
+
+    private func updateSupportedDimensions(for device: AVCaptureDevice) {
+        if #available(iOS 16.0, *) {
+            let dims = device.activeFormat.supportedMaxPhotoDimensions
+            guard !dims.isEmpty else {
+                supportsMaxResolution = false
+                standard12MPDimensions = nil
+                maxPhotoDimensionsAvailable = nil
+                return
+            }
+
+            // Pick 4:3 dimension closest to 12MP (~4032x3024) as default standard capture
+            let targetPixels = 12_200_000.0
+            let best12MP = dims.min { a, b in
+                let pa = Double(a.width) * Double(a.height)
+                let pb = Double(b.width) * Double(b.height)
+                return abs(pa - targetPixels) < abs(pb - targetPixels)
+            }
+            let maxDim = dims.max { a, b in
+                (Double(a.width) * Double(a.height)) < (Double(b.width) * Double(b.height))
+            }
+
+            standard12MPDimensions = best12MP
+            maxPhotoDimensionsAvailable = maxDim
+            if let maxDim {
+                photoOutput.maxPhotoDimensions = maxDim
+                let maxMP = Double(maxDim.width) * Double(maxDim.height) / 1_000_000.0
+                supportsMaxResolution = (maxMP >= 20.0)
+            } else {
+                supportsMaxResolution = false
+            }
+            if !supportsMaxResolution {
+                resolutionMode = .standard12MP
+            }
+        } else {
+            supportsMaxResolution = false
         }
     }
 
@@ -481,27 +544,30 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
             return
         }
 
-        guard let rawData = photo.fileDataRepresentation(),
-              let uprightImage = CIImage(data: rawData, options: [.applyOrientationProperty: true]) else {
-            return
+        guard let rawData = photo.fileDataRepresentation() else { return }
+
+        // Single-pass processing; if Core Image or JPEG encoding ever fails, preserve the original capture!
+        var finalData: Data = rawData
+        var usedRawFallback = true
+
+        if let uprightImage = CIImage(data: rawData, options: [.applyOrientationProperty: true]) {
+            let metrics = processor.measureScene(of: uprightImage)
+            let processed = processor.process(
+                uprightImage,
+                metrics: metrics,
+                hdrMode: pendingCaptureHDR,
+                isStillCapture: true
+            )
+            if let encodedData = processor.encodeJPEG(from: processed, metadata: photo.metadata, quality: 0.94) {
+                finalData = encodedData
+                usedRawFallback = false
+            }
         }
 
-        let metrics = processor.measureScene(of: uprightImage)
-        let processed = processor.process(
-            uprightImage,
-            metrics: metrics,
-            hdrMode: pendingCaptureHDR,
-            isStillCapture: true
-        )
-
-        guard let encodedData = processor.encodeJPEG(from: processed, metadata: photo.metadata, quality: 0.94) else {
-            return
-        }
-
-        let thumb = UIImage(data: encodedData)
+        let thumb = UIImage(data: finalData)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.delegate?.cameraController(self, didCapturePhotoData: encodedData, previewImage: thumb)
+            self.delegate?.cameraController(self, didCapturePhotoData: finalData, previewImage: thumb, usedRawFallback: usedRawFallback)
         }
     }
 }

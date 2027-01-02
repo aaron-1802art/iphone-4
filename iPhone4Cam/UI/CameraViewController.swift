@@ -35,12 +35,15 @@ final class CameraViewController: UIViewController {
     private let lockBanner = UILabel()
     private let interruptedBanner = UILabel()
 
-    // Minimal Zoom Control (1x / 2x pill + live readout while pinching)
+    // Minimal Zoom & Optional 12MP/MAX Control (MAX visible only on >20MP sensors like iPhone 15)
     private let zoomPill = UIView()
     private let zoom1xButton = UIButton(type: .system)
     private let zoom2xButton = UIButton(type: .system)
+    private let resolutionButton = UIButton(type: .system)
     private let zoomReadoutLabel = UILabel()
+    private let noticeBanner = UILabel()
     private var zoomReadoutHideWork: DispatchWorkItem?
+    private var noticeHideWork: DispatchWorkItem?
 
     // Permission denied notice (never fakes camera activation)
     private let permissionView = UIView()
@@ -91,6 +94,7 @@ final class CameraViewController: UIViewController {
                 self.permissionView.isHidden = false
             } else if running {
                 self.permissionView.isHidden = true
+                self.updateResolutionButton()
             }
         }
 
@@ -180,11 +184,13 @@ final class CameraViewController: UIViewController {
         topDefaultRow.addSubview(hdrButton)
 
         // Exposure compensation reset pill (visible only when non-zero)
-        evResetButton.titleLabel?.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-        evResetButton.setTitleColor(.black, for: .normal)
-        evResetButton.backgroundColor = iosYellow
-        evResetButton.layer.cornerRadius = 3
-        evResetButton.contentEdgeInsets = UIEdgeInsets(top: 3, left: 7, bottom: 3, right: 7)
+        var evCfg = UIButton.Configuration.filled()
+        evCfg.baseBackgroundColor = iosYellow
+        evCfg.baseForegroundColor = .black
+        evCfg.contentInsets = NSDirectionalEdgeInsets(top: 3, leading: 7, bottom: 3, trailing: 7)
+        evCfg.cornerStyle = .fixed
+        evCfg.background.cornerRadius = 3
+        evResetButton.configuration = evCfg
         evResetButton.isHidden = true
         evResetButton.accessibilityLabel = "Reset exposure"
         evResetButton.translatesAutoresizingMaskIntoConstraints = false
@@ -301,6 +307,34 @@ final class CameraViewController: UIViewController {
         zoom2xButton.addTarget(self, action: #selector(handleZoom2xTap), for: .touchUpInside)
         zoomPill.addSubview(zoom2xButton)
 
+        var resCfg = UIButton.Configuration.filled()
+        resCfg.baseBackgroundColor = UIColor.black.withAlphaComponent(0.46)
+        resCfg.baseForegroundColor = .white
+        resCfg.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 9, bottom: 0, trailing: 9)
+        resCfg.cornerStyle = .capsule
+        resCfg.title = "12MP"
+        resCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+            return out
+        }
+        resolutionButton.configuration = resCfg
+        resolutionButton.isHidden = true
+        resolutionButton.accessibilityLabel = "Toggle 12MP or Max resolution"
+        resolutionButton.translatesAutoresizingMaskIntoConstraints = false
+        resolutionButton.addTarget(self, action: #selector(handleResolutionTap), for: .touchUpInside)
+        viewfinderContainer.addSubview(resolutionButton)
+
+        noticeBanner.font = UIFont.systemFont(ofSize: 11.5, weight: .medium)
+        noticeBanner.textColor = .white
+        noticeBanner.backgroundColor = UIColor.black.withAlphaComponent(0.76)
+        noticeBanner.textAlignment = .center
+        noticeBanner.layer.cornerRadius = 12
+        noticeBanner.clipsToBounds = true
+        noticeBanner.alpha = 0
+        noticeBanner.translatesAutoresizingMaskIntoConstraints = false
+        viewfinderContainer.addSubview(noticeBanner)
+
         zoomReadoutLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
         zoomReadoutLabel.textColor = iosYellow
         zoomReadoutLabel.backgroundColor = UIColor.black.withAlphaComponent(0.62)
@@ -367,6 +401,15 @@ final class CameraViewController: UIViewController {
             zoom2xButton.centerYAnchor.constraint(equalTo: zoomPill.centerYAnchor),
             zoom2xButton.widthAnchor.constraint(equalToConstant: 32),
             zoom2xButton.heightAnchor.constraint(equalToConstant: 24),
+
+            resolutionButton.centerYAnchor.constraint(equalTo: zoomPill.centerYAnchor),
+            resolutionButton.trailingAnchor.constraint(equalTo: viewfinderContainer.trailingAnchor, constant: -12),
+            resolutionButton.heightAnchor.constraint(equalToConstant: 26),
+
+            noticeBanner.topAnchor.constraint(equalTo: lockBanner.bottomAnchor, constant: 8),
+            noticeBanner.centerXAnchor.constraint(equalTo: viewfinderContainer.centerXAnchor),
+            noticeBanner.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
+            noticeBanner.heightAnchor.constraint(equalToConstant: 24),
 
             zoomReadoutLabel.bottomAnchor.constraint(equalTo: zoomPill.topAnchor, constant: -8),
             zoomReadoutLabel.centerXAnchor.constraint(equalTo: viewfinderContainer.centerXAnchor),
@@ -453,9 +496,15 @@ final class CameraViewController: UIViewController {
         ])
     }
 
-    // MARK: - Gestures (Tap-to-Focus, Long-Press Lock, Vertical EV Drag, Pinch Zoom)
+    // MARK: - Gestures (Tap-to-Focus, Double-Tap Reset, Long-Press Lock, Vertical EV Drag, Pinch Zoom)
     private func setupGestures() {
+        let doubleTapReset = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTapReset))
+        doubleTapReset.numberOfTapsRequired = 2
+        doubleTapReset.delegate = self
+        viewfinderContainer.addGestureRecognizer(doubleTapReset)
+
         let tapFocus = UITapGestureRecognizer(target: self, action: #selector(handleViewfinderTap(_:)))
+        tapFocus.require(toFail: doubleTapReset)
         tapFocus.delegate = self
         viewfinderContainer.addGestureRecognizer(tapFocus)
 
@@ -531,18 +580,41 @@ final class CameraViewController: UIViewController {
         cameraController.switchCamera { [weak self] _ in
             guard let self else { return }
             self.updateZoomButtons(for: 1.0)
+            self.updateResolutionButton()
             self.updateTopBarState()
         }
     }
 
     @objc private func handleThumbnailTap() {
         impactLight.impactOccurred()
+        previewView.isPaused = true
         let previewVC = MediaPreviewViewController(asset: latestAsset, fallbackImage: latestImage)
         previewVC.onAssetDeleted = { [weak self] in
             self?.refreshThumbnail()
         }
+        previewVC.onDismissed = { [weak self] in
+            self?.previewView.isPaused = false
+            self?.cameraController.resumeSession()
+        }
         previewVC.modalPresentationStyle = .fullScreen
         present(previewVC, animated: true)
+    }
+
+    @objc private func handleResolutionTap() {
+        impactLight.impactOccurred()
+        cameraController.resolutionMode = (cameraController.resolutionMode == .standard12MP) ? .maxResolution : .standard12MP
+        updateResolutionButton()
+        let msg = (cameraController.resolutionMode == .maxResolution) ? "Max Resolution On" : "12MP Standard"
+        showNotice(msg)
+    }
+
+    @objc private func handleDoubleTapReset() {
+        impactLight.impactOccurred()
+        cameraController.resetExposureAndFocus()
+        lockBanner.isHidden = true
+        focusReticle.hide()
+        updateEVResetBadge(bias: 0.0)
+        showNotice("AE/AF Reset")
     }
 
     @objc private func handleZoom1xTap() {
@@ -698,9 +770,37 @@ final class CameraViewController: UIViewController {
         if abs(bias) < 0.06 {
             evResetButton.isHidden = true
         } else {
-            evResetButton.setTitle(String(format: "%+.1f EV", bias), for: .normal)
+            var cfg = evResetButton.configuration ?? UIButton.Configuration.filled()
+            cfg.title = String(format: "%+.1f EV", bias)
+            cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var out = incoming
+                out.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+                return out
+            }
+            evResetButton.configuration = cfg
             evResetButton.isHidden = false
         }
+    }
+
+    private func updateResolutionButton() {
+        let supported = cameraController.supportsMaxResolution
+        resolutionButton.isHidden = !supported
+        let isMax = (cameraController.resolutionMode == .maxResolution)
+        var cfg = resolutionButton.configuration ?? UIButton.Configuration.filled()
+        cfg.title = isMax ? "MAX" : "12MP"
+        cfg.baseForegroundColor = isMax ? iosYellow : .white
+        resolutionButton.configuration = cfg
+    }
+
+    private func showNotice(_ message: String) {
+        noticeHideWork?.cancel()
+        noticeBanner.text = "  \(message)  "
+        UIView.animate(withDuration: 0.14) { self.noticeBanner.alpha = 1.0 }
+        let work = DispatchWorkItem { [weak self] in
+            UIView.animate(withDuration: 0.25) { self?.noticeBanner.alpha = 0.0 }
+        }
+        noticeHideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
     }
 
     private func updateZoomButtons(for factor: CGFloat) {
@@ -768,6 +868,7 @@ final class CameraViewController: UIViewController {
     @objc private func handleWillEnterForeground() {
         previewView.isPaused = false
         cameraController.resumeSession()
+        PhotoLibraryService.shared.retryPendingCaptures()
         refreshThumbnail()
     }
 }
@@ -775,7 +876,8 @@ final class CameraViewController: UIViewController {
 // MARK: - UIGestureRecognizerDelegate
 extension CameraViewController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if zoomPill.frame.contains(touch.location(in: viewfinderContainer)) {
+        let pt = touch.location(in: viewfinderContainer)
+        if zoomPill.frame.contains(pt) || (!resolutionButton.isHidden && resolutionButton.frame.contains(pt)) {
             return false
         }
         return permissionView.isHidden
@@ -792,14 +894,19 @@ extension CameraViewController: CameraControllerDelegate {
         previewView.update(image: image)
     }
 
-    func cameraController(_ controller: CameraController, didCapturePhotoData data: Data, previewImage: UIImage?) {
+    func cameraController(_ controller: CameraController, didCapturePhotoData data: Data, previewImage: UIImage?, usedRawFallback: Bool) {
         if let previewImage {
             latestImage = previewImage
             thumbnailButton.setImage(previewImage, for: .normal)
         }
-        PhotoLibraryService.shared.savePhotoData(data) { [weak self] success in
+        if usedRawFallback {
+            showNotice("Saved Original")
+        }
+        PhotoLibraryService.shared.savePhotoData(data) { [weak self] success, backedUpLocally in
             if success {
                 self?.refreshThumbnail()
+            } else if backedUpLocally {
+                self?.showNotice("Saved to App Recovery")
             }
         }
     }
